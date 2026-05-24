@@ -1,0 +1,2068 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>System Design Cookbook — URL Shortener</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600&family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,700;1,9..144,300&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0a0a0f;
+  --bg2: #111118;
+  --bg3: #16161f;
+  --bg4: #1c1c28;
+  --border: rgba(255,255,255,0.07);
+  --border2: rgba(255,255,255,0.12);
+  --text: #e8e8f0;
+  --muted: #7a7a9a;
+  --accent: #6c63ff;
+  --accent2: #ff6b6b;
+  --accent3: #43e97b;
+  --accent4: #f7971e;
+  --accent5: #38c9ff;
+  --gold: #ffd700;
+  --danger: #ff4757;
+  --warn: #ffa502;
+  --ok: #2ed573;
+  --info: #1e90ff;
+  --font-mono: 'JetBrains Mono', monospace;
+  --font-display: 'Fraunces', serif;
+  --font-body: 'DM Sans', sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--text);font-family:var(--font-body);font-size:15px;line-height:1.7;min-height:100vh}
+
+/* NOISE TEXTURE */
+body::before{content:'';position:fixed;inset:0;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");pointer-events:none;z-index:0;opacity:.4}
+
+/* LAYOUT */
+.shell{display:flex;min-height:100vh;position:relative;z-index:1}
+nav{width:280px;min-height:100vh;background:var(--bg2);border-right:1px solid var(--border);position:sticky;top:0;height:100vh;overflow-y:auto;flex-shrink:0;scrollbar-width:thin;scrollbar-color:var(--border2) transparent}
+main{flex:1;max-width:900px;padding:3rem 3.5rem;min-width:0}
+
+/* SCROLLBAR */
+nav::-webkit-scrollbar{width:4px}
+nav::-webkit-scrollbar-track{background:transparent}
+nav::-webkit-scrollbar-thumb{background:var(--border2);border-radius:2px}
+
+/* NAV */
+.nav-header{padding:2rem 1.5rem 1rem;border-bottom:1px solid var(--border)}
+.nav-logo{font-family:var(--font-display);font-size:1.1rem;font-weight:700;color:var(--accent);letter-spacing:-.02em;line-height:1.2}
+.nav-sub{font-size:11px;color:var(--muted);margin-top:4px;font-family:var(--font-mono);letter-spacing:.05em}
+.nav-section{padding:.5rem 1.5rem .25rem;font-size:10px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-top:.75rem}
+.nav-link{display:block;padding:.45rem 1.5rem;font-size:13px;color:var(--muted);text-decoration:none;border-left:2px solid transparent;transition:all .15s;cursor:pointer}
+.nav-link:hover{color:var(--text);background:var(--bg3);border-left-color:var(--border2)}
+.nav-link.active{color:var(--accent);border-left-color:var(--accent);background:rgba(108,99,255,.08)}
+.nav-link .nav-badge{float:right;font-size:9px;font-family:var(--font-mono);padding:1px 5px;border-radius:3px;margin-top:2px}
+.badge-warn{background:rgba(255,165,2,.15);color:var(--warn)}
+.badge-danger{background:rgba(255,71,87,.15);color:var(--danger)}
+.badge-ok{background:rgba(46,213,115,.15);color:var(--ok)}
+
+/* CONTENT */
+.chapter{display:none;animation:fadeIn .25s ease}
+.chapter.active{display:block}
+@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+
+/* HERO */
+.hero{margin-bottom:3rem;padding-bottom:2rem;border-bottom:1px solid var(--border)}
+.hero-label{font-family:var(--font-mono);font-size:11px;color:var(--accent);letter-spacing:.1em;text-transform:uppercase;margin-bottom:.75rem}
+.hero-title{font-family:var(--font-display);font-size:2.8rem;font-weight:700;line-height:1.1;color:var(--text);letter-spacing:-.03em}
+.hero-title span{color:var(--accent)}
+.hero-desc{font-size:1rem;color:var(--muted);margin-top:1rem;max-width:600px;line-height:1.8}
+.hero-stats{display:flex;gap:2rem;margin-top:1.5rem;flex-wrap:wrap}
+.stat-item{text-align:center}
+.stat-num{font-family:var(--font-mono);font-size:1.4rem;font-weight:600;color:var(--accent4)}
+.stat-label{font-size:11px;color:var(--muted);margin-top:2px}
+
+/* SECTION HEADINGS */
+h2.chapter-title{font-family:var(--font-display);font-size:2rem;font-weight:700;color:var(--text);letter-spacing:-.02em;margin-bottom:.4rem}
+h3.section-title{font-family:var(--font-display);font-size:1.35rem;font-weight:700;color:var(--text);margin:2.5rem 0 .75rem;padding-top:2.5rem;border-top:1px solid var(--border)}
+h3.section-title:first-of-type{border-top:none;padding-top:0}
+h4{font-size:.95rem;font-weight:500;color:var(--accent5);margin:1.5rem 0 .5rem;font-family:var(--font-mono);letter-spacing:.03em}
+p{color:var(--muted);margin-bottom:.75rem;line-height:1.8}
+strong{color:var(--text);font-weight:500}
+
+/* TAGS */
+.tag-row{display:flex;flex-wrap:wrap;gap:6px;margin:.75rem 0}
+.tag{font-size:11px;font-family:var(--font-mono);padding:3px 9px;border-radius:4px;border:1px solid}
+.tag-purple{background:rgba(108,99,255,.12);color:#a89cff;border-color:rgba(108,99,255,.3)}
+.tag-red{background:rgba(255,71,87,.12);color:#ff8b96;border-color:rgba(255,71,87,.3)}
+.tag-green{background:rgba(46,213,115,.12);color:#43e97b;border-color:rgba(46,213,115,.3)}
+.tag-blue{background:rgba(30,144,255,.12);color:#60b4ff;border-color:rgba(30,144,255,.3)}
+.tag-orange{background:rgba(247,151,30,.12);color:#f7b955;border-color:rgba(247,151,30,.3)}
+.tag-gray{background:rgba(122,122,154,.12);color:#9d9dbd;border-color:rgba(122,122,154,.3)}
+
+/* CALLOUT BOXES */
+.box{border-radius:8px;padding:1rem 1.25rem;margin:1rem 0;border-left:3px solid}
+.box p{margin:0;font-size:13.5px;line-height:1.7}
+.box-why{background:rgba(108,99,255,.08);border-color:var(--accent)}
+.box-why p{color:#c4bfff}
+.box-warn{background:rgba(255,165,2,.08);border-color:var(--warn)}
+.box-warn p{color:#ffc866}
+.box-danger{background:rgba(255,71,87,.08);border-color:var(--danger)}
+.box-danger p{color:#ff9999}
+.box-ok{background:rgba(46,213,115,.08);border-color:var(--ok)}
+.box-ok p{color:#7fffc4}
+.box-info{background:rgba(30,144,255,.08);border-color:var(--info)}
+.box-info p{color:#90caff}
+.box-gold{background:rgba(255,215,0,.07);border-color:var(--gold)}
+.box-gold p{color:#ffd77a}
+
+/* CARDS */
+.card{background:var(--bg3);border:1px solid var(--border);border-radius:10px;padding:1.25rem 1.5rem;margin:1rem 0}
+.card-title{font-family:var(--font-mono);font-size:12px;color:var(--accent5);letter-spacing:.06em;text-transform:uppercase;margin-bottom:.75rem}
+
+/* FIVE Ws GRID */
+.fivew{display:grid;grid-template-columns:1fr 1fr;gap:.75rem;margin:1rem 0}
+.fivew-item{background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:1rem 1.25rem}
+.fivew-item.full{grid-column:1/-1}
+.fivew-label{font-family:var(--font-mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;margin-bottom:.4rem}
+.fivew-label.w{color:var(--accent)}
+.fivew-label.wh{color:var(--accent4)}
+.fivew-label.wn{color:var(--accent3)}
+.fivew-label.hw{color:var(--accent5)}
+.fivew-label.dr{color:var(--danger)}
+.fivew-label.ad{color:var(--ok)}
+.fivew-item p{font-size:13px;color:var(--muted);margin:0;line-height:1.7}
+
+/* CODE */
+pre{background:var(--bg4);border:1px solid var(--border);border-radius:8px;padding:1.25rem 1.5rem;overflow-x:auto;font-family:var(--font-mono);font-size:12px;line-height:1.7;color:#c8c8e8;margin:1rem 0;position:relative}
+pre .comment{color:#4a4a7a}
+pre .keyword{color:#6c63ff}
+pre .string{color:#43e97b}
+pre .num{color:#f7b955}
+pre .type{color:#38c9ff}
+code{font-family:var(--font-mono);font-size:12px;background:var(--bg4);border:1px solid var(--border);border-radius:3px;padding:1px 6px;color:#a89cff}
+
+/* TABLE */
+.tbl-wrap{overflow-x:auto;margin:1rem 0;border-radius:8px;border:1px solid var(--border)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{background:var(--bg4);padding:.75rem 1rem;text-align:left;font-weight:500;color:var(--text);border-bottom:1px solid var(--border);font-family:var(--font-mono);font-size:11px;letter-spacing:.04em}
+td{padding:.65rem 1rem;border-bottom:1px solid var(--border);color:var(--muted);vertical-align:top;line-height:1.6}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:rgba(255,255,255,.02)}
+
+/* FLOW DIAGRAM */
+.flow{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:1rem 0;font-family:var(--font-mono);font-size:11px}
+.flow-node{background:var(--bg4);border:1px solid var(--border2);border-radius:5px;padding:4px 10px;color:var(--text)}
+.flow-node.accent{border-color:var(--accent);color:#a89cff;background:rgba(108,99,255,.1)}
+.flow-node.ok{border-color:var(--ok);color:var(--ok);background:rgba(46,213,115,.08)}
+.flow-node.warn{border-color:var(--warn);color:var(--warn);background:rgba(255,165,2,.08)}
+.flow-node.danger{border-color:var(--danger);color:var(--danger);background:rgba(255,71,87,.08)}
+.flow-arr{color:var(--muted);font-size:14px}
+
+/* COMPARISON */
+.vs{display:grid;grid-template-columns:1fr 1fr;gap:.75rem;margin:1rem 0}
+.vs-item{background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:1rem 1.25rem}
+.vs-title{font-size:13px;font-weight:500;color:var(--text);margin-bottom:.5rem;font-family:var(--font-mono)}
+.vs-item.good{border-color:rgba(46,213,115,.3)}
+.vs-item.bad{border-color:rgba(255,71,87,.3)}
+.vs-item ul{padding-left:1rem}
+.vs-item li{font-size:12.5px;color:var(--muted);margin-bottom:.25rem;line-height:1.6}
+.vs-item.good .vs-title{color:var(--ok)}
+.vs-item.bad .vs-title{color:var(--danger)}
+
+/* INTERVIEW Q */
+.iq{background:var(--bg3);border:1px solid var(--border);border-radius:8px;margin:.75rem 0;overflow:hidden}
+.iq-q{padding:.9rem 1.25rem;cursor:pointer;display:flex;align-items:flex-start;gap:.75rem;transition:background .15s}
+.iq-q:hover{background:var(--bg4)}
+.iq-q-icon{color:var(--accent4);font-family:var(--font-mono);font-size:13px;flex-shrink:0;margin-top:1px}
+.iq-q-text{font-size:13.5px;color:var(--text);font-style:italic;line-height:1.6}
+.iq-a{padding:1rem 1.25rem;background:rgba(108,99,255,.05);border-top:1px solid var(--border);display:none;font-size:13px;color:var(--muted);line-height:1.8}
+.iq-a.open{display:block}
+.iq-a strong{color:var(--accent5)}
+
+/* MINDMAP */
+.mindmap{background:var(--bg3);border:1px solid var(--border);border-radius:10px;padding:1.5rem;margin:1rem 0}
+.mm-center{text-align:center;font-family:var(--font-display);font-size:1.1rem;font-weight:700;color:var(--accent);margin-bottom:1.5rem}
+.mm-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.75rem}
+.mm-node{background:var(--bg4);border:1px solid var(--border2);border-radius:8px;padding:.75rem 1rem;text-align:center}
+.mm-node-title{font-size:12px;font-weight:500;color:var(--text);margin-bottom:.3rem}
+.mm-node-items{font-size:11px;color:var(--muted);font-family:var(--font-mono);line-height:1.6}
+
+/* NUMBER PILLS */
+.num-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.75rem;margin:1rem 0}
+.num-pill{background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:1rem;text-align:center}
+.num-big{font-family:var(--font-mono);font-size:1.3rem;font-weight:600;color:var(--accent4);display:block}
+.num-label{font-size:11px;color:var(--muted);margin-top:4px;display:block;line-height:1.4}
+.num-why{font-size:10px;color:rgba(122,122,154,.6);margin-top:4px;font-style:italic}
+
+/* TIMELINE */
+.timeline{margin:1rem 0;position:relative;padding-left:2rem}
+.timeline::before{content:'';position:absolute;left:7px;top:0;bottom:0;width:2px;background:var(--border2);border-radius:1px}
+.tl-item{position:relative;margin-bottom:1.25rem}
+.tl-item::before{content:'';position:absolute;left:-1.75rem;top:6px;width:10px;height:10px;border-radius:50%;background:var(--accent);border:2px solid var(--bg)}
+.tl-item.warn::before{background:var(--warn)}
+.tl-item.ok::before{background:var(--ok)}
+.tl-item.danger::before{background:var(--danger)}
+.tl-title{font-size:13px;font-weight:500;color:var(--text);font-family:var(--font-mono)}
+.tl-desc{font-size:12.5px;color:var(--muted);margin-top:.25rem;line-height:1.7}
+
+/* SEARCH */
+.search-wrap{padding:1rem 1.5rem;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg2);z-index:10}
+.search-input{width:100%;background:var(--bg3);border:1px solid var(--border2);border-radius:6px;padding:.5rem .75rem;color:var(--text);font-family:var(--font-mono);font-size:12px;outline:none;transition:border .15s}
+.search-input:focus{border-color:var(--accent)}
+.search-input::placeholder{color:var(--muted)}
+
+/* PROGRESS */
+.progress-bar{position:fixed;top:0;left:280px;right:0;height:2px;background:transparent;z-index:100}
+.progress-fill{height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));width:0%;transition:width .1s}
+
+/* COPY BTN */
+.copy-btn{position:absolute;top:.75rem;right:.75rem;background:var(--bg3);border:1px solid var(--border2);border-radius:4px;padding:3px 10px;font-size:10px;font-family:var(--font-mono);color:var(--muted);cursor:pointer;transition:all .15s}
+.copy-btn:hover{color:var(--text);border-color:var(--accent)}
+.copy-btn.copied{color:var(--ok);border-color:var(--ok)}
+pre{position:relative}
+
+/* RESPONSIVE */
+@media(max-width:768px){
+  .shell{flex-direction:column}
+  nav{width:100%;height:auto;position:relative;min-height:unset}
+  main{padding:1.5rem}
+  .fivew{grid-template-columns:1fr}
+  .vs{grid-template-columns:1fr}
+  .hero-title{font-size:1.8rem}
+  h2.chapter-title{font-size:1.5rem}
+}
+</style>
+</head>
+<body>
+
+<div class="progress-bar"><div class="progress-fill" id="progress"></div></div>
+
+<div class="shell">
+<!-- NAV -->
+<nav id="sidebar">
+  <div class="nav-header">
+    <div class="nav-logo">System Design<br>Cookbook</div>
+    <div class="nav-sub">URL Shortener Edition</div>
+  </div>
+  <div class="search-wrap">
+    <input class="search-input" id="searchInput" placeholder="Search concepts..." oninput="handleSearch(this.value)">
+  </div>
+
+  <div class="nav-section">Start Here</div>
+  <a class="nav-link active" onclick="show('intro')">Introduction & How to Use</a>
+  <a class="nav-link" onclick="show('mindmap')">Complete Mind Map</a>
+  <a class="nav-link" onclick="show('numbers')">Scale & Numbers <span class="nav-badge badge-ok">Memorise</span></a>
+
+  <div class="nav-section">Core Concepts</div>
+  <a class="nav-link" onclick="show('hashing')">ID Generation & Hashing</a>
+  <a class="nav-link" onclick="show('cache')">Caching — All Layers</a>
+  <a class="nav-link" onclick="show('database')">Database Design</a>
+  <a class="nav-link" onclick="show('consistency')">Consistency Models <span class="nav-badge badge-warn">Hard</span></a>
+  <a class="nav-link" onclick="show('kafka')">Kafka & Event Streaming</a>
+
+  <div class="nav-section">Architecture</div>
+  <a class="nav-link" onclick="show('architecture')">Full Architecture</a>
+  <a class="nav-link" onclick="show('writeflow')">Write Path Deep Dive</a>
+  <a class="nav-link" onclick="show('readflow')">Read Path Deep Dive</a>
+  <a class="nav-link" onclick="show('failover')">Failover & DR <span class="nav-badge badge-danger">Critical</span></a>
+
+  <div class="nav-section">Production</div>
+  <a class="nav-link" onclick="show('security')">Security</a>
+  <a class="nav-link" onclick="show('observability')">Observability & SLOs</a>
+  <a class="nav-link" onclick="show('crossq')">Cross Questions <span class="nav-badge badge-warn">Interview</span></a>
+
+  <div class="nav-section">Reference</div>
+  <a class="nav-link" onclick="show('glossary')">Full Glossary (80+ terms)</a>
+  <a class="nav-link" onclick="show('cheatsheet')">1-Page Cheat Sheet</a>
+</nav>
+
+<!-- MAIN -->
+<main id="main">
+
+<!-- INTRO -->
+<div class="chapter active" id="ch-intro">
+  <div class="hero">
+    <div class="hero-label">System Design Cookbook · v1.0</div>
+    <h1 class="hero-title">URL Shortener<br><span>from Zero to Staff Engineer</span></h1>
+    <p class="hero-desc">Every concept explained with Why, What, When, Where, How, Drawbacks and Advantages. Built for someone who wants to think like a 30-year veteran, not just memorise answers.</p>
+    <div class="hero-stats">
+      <div class="stat-item"><div class="stat-num">80+</div><div class="stat-label">Terms Defined</div></div>
+      <div class="stat-item"><div class="stat-num">12</div><div class="stat-label">Deep Chapters</div></div>
+      <div class="stat-item"><div class="stat-num">40+</div><div class="stat-label">Interview Q&A</div></div>
+      <div class="stat-item"><div class="stat-num">∞</div><div class="stat-label">Offline Access</div></div>
+    </div>
+  </div>
+
+  <h2 class="chapter-title">How to Use This Cookbook</h2>
+
+  <div class="box box-gold">
+    <p>💡 <strong>Golden Rule:</strong> Don't memorise answers. Understand the reasoning. An interviewer can always ask a twist. If you understand WHY, you can answer any variant.</p>
+  </div>
+
+  <div class="timeline">
+    <div class="tl-item">
+      <div class="tl-title">Day 1 — Read "Complete Mind Map"</div>
+      <div class="tl-desc">Get the big picture. See how all pieces connect. Don't go deep yet. Just understand that every design choice exists for a reason.</div>
+    </div>
+    <div class="tl-item ok">
+      <div class="tl-title">Day 2 — Scale & Numbers + ID Generation</div>
+      <div class="tl-desc">Memorise the numbers with their derivations. Learn why Snowflake beats MD5. This forms the backbone of every answer.</div>
+    </div>
+    <div class="tl-item ok">
+      <div class="tl-title">Day 3 — Caching + Database Design</div>
+      <div class="tl-desc">The two biggest topics. Understand L1/L2/L3. Understand CQRS. Understand why Cassandra for reads and PostgreSQL for writes.</div>
+    </div>
+    <div class="tl-item warn">
+      <div class="tl-title">Day 4 — Consistency + Kafka</div>
+      <div class="tl-desc">The hardest concepts. CAP, PACELC, LOCAL_QUORUM, read-your-own-writes. Kafka acks=all, exactly-once semantics.</div>
+    </div>
+    <div class="tl-item warn">
+      <div class="tl-title">Day 5 — Architecture + Failover</div>
+      <div class="tl-desc">How it all connects. Write path, read path, disaster recovery, leader election, fencing tokens. This is Staff-level territory.</div>
+    </div>
+    <div class="tl-item danger">
+      <div class="tl-title">Day 6 — Cross Questions + Glossary</div>
+      <div class="tl-desc">Practice every interviewer trap. Read every term definition. Know the exact one-liner for any term they throw at you.</div>
+    </div>
+    <div class="tl-item">
+      <div class="tl-title">Day 7 — Full mock interview with Cheat Sheet</div>
+      <div class="tl-desc">Cover the cheat sheet. Talk out loud for 45 minutes on the problem. Pause at each section and verify you can answer every sub-question without looking.</div>
+    </div>
+  </div>
+
+  <div class="box box-info">
+    <p><strong>How to push to GitHub Pages:</strong> Save this file as <code>index.html</code>. Create a GitHub repo. Go to Settings → Pages → Source: main branch, /root. Your cookbook will be live at <code>https://yourusername.github.io/reponame</code> within 2 minutes. Works 100% offline too — no internet needed once loaded.</p>
+  </div>
+</div>
+
+<!-- MIND MAP -->
+<div class="chapter" id="ch-mindmap">
+  <h2 class="chapter-title">Complete Mind Map</h2>
+  <p>Every major concept in the URL Shortener design and how they connect. Use this as your orientation before going deep into any chapter.</p>
+
+  <div class="mindmap">
+    <div class="mm-center">🔗 URL Shortener System</div>
+    <div class="mm-grid">
+      <div class="mm-node">
+        <div class="mm-node-title" style="color:var(--accent)">ID Generation</div>
+        <div class="mm-node-items">Pre-gen Pool<br>Snowflake ID<br>Base62 encode<br>SKIP LOCKED<br>Circuit breaker</div>
+      </div>
+      <div class="mm-node">
+        <div class="mm-node-title" style="color:var(--accent5)">Caching</div>
+        <div class="mm-node-items">L1 Caffeine<br>L2 Redis<br>L3 CDN<br>LFU eviction<br>SETNX mutex</div>
+      </div>
+      <div class="mm-node">
+        <div class="mm-node-title" style="color:var(--accent3)">Database</div>
+        <div class="mm-node-items">PostgreSQL (write)<br>Cassandra (read)<br>CQRS pattern<br>ClickHouse (analytics)<br>WAL replication</div>
+      </div>
+      <div class="mm-node">
+        <div class="mm-node-title" style="color:var(--accent4)">Consistency</div>
+        <div class="mm-node-items">CAP theorem<br>PACELC<br>LOCAL_QUORUM<br>Read-your-own-writes<br>Eventual consistency</div>
+      </div>
+      <div class="mm-node">
+        <div class="mm-node-title" style="color:var(--accent2)">Failover & DR</div>
+        <div class="mm-node-items">GeoDNS / GSLB<br>Leader election (etcd)<br>Split brain prevention<br>Fencing token<br>Canary recovery</div>
+      </div>
+      <div class="mm-node">
+        <div class="mm-node-title" style="color:var(--gold)">Kafka</div>
+        <div class="mm-node-items">acks=all<br>min.insync.replicas<br>Consumer groups<br>MirrorMaker 2<br>Dead letter queue</div>
+      </div>
+      <div class="mm-node">
+        <div class="mm-node-title" style="color:var(--ok)">Security</div>
+        <div class="mm-node-items">JWT / OAuth2<br>Rate limiting<br>Token bucket<br>SSRF prevention<br>301 vs 302</div>
+      </div>
+      <div class="mm-node">
+        <div class="mm-node-title" style="color:var(--accent)">Observability</div>
+        <div class="mm-node-items">SLO / SLA / SLI<br>p99 latency<br>Synthetic testing<br>Chaos engineering<br>Predictive alerts</div>
+      </div>
+    </div>
+  </div>
+
+  <h3 class="section-title">The 5 Questions to Answer in Every Interview</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">1. What is the scale?</div>
+      <p>Always start by establishing numbers. DAU, reads/sec, writes/sec, storage. Every design decision follows from scale. A system for 1000 users is completely different from one for 100 million.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wh">2. What fails first?</div>
+      <p>At each scale level, identify the bottleneck. DB at 1000 r/s. Cache miss at 10,000 r/s. Network at 100,000 r/s. Hot partition at 1M r/s. Design is about managing bottlenecks.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wn">3. Availability or Consistency?</div>
+      <p>This single choice drives 80% of your architecture decisions. For URL shortener: Availability. A stale redirect is OK. A 503 error is not. This justifies Cassandra, eventual consistency, async replication.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">4. What is the read:write ratio?</div>
+      <p>URL shortener is 100:1 read-heavy. This justifies: separate read DB, heavy caching, read replicas, CDN. If it were write-heavy, the entire architecture would differ.</p>
+    </div>
+    <div class="fivew-item full">
+      <div class="fivew-label dr">5. What happens when X fails?</div>
+      <p>For every component you add, the interviewer WILL ask "what if that fails?". Think in failure modes first. Circuit breaker for pool. Cassandra RF=3 for node failure. Kafka replay for datacenter failure. GeoDNS for region failure. Design the happy path last.</p>
+    </div>
+  </div>
+</div>
+
+<!-- NUMBERS -->
+<div class="chapter" id="ch-numbers">
+  <h2 class="chapter-title">Scale & Numbers</h2>
+  <p>These numbers are not magic — each one is <em>derived</em>. Know the derivation, not just the result. An interviewer will ask "how did you get that?"</p>
+
+  <div class="box box-gold">
+    <p>🏆 <strong>Expert move:</strong> Always establish numbers in the first 3 minutes. Say "Before I design anything, let me estimate scale." This immediately signals seniority.</p>
+  </div>
+
+  <h3 class="section-title">Traffic Estimation</h3>
+
+  <div class="num-grid">
+    <div class="num-pill"><span class="num-big">100M</span><span class="num-label">Daily Active Users</span><span class="num-why">Assumed from problem statement</span></div>
+    <div class="num-pill"><span class="num-big">10M/day</span><span class="num-label">New URLs created</span><span class="num-why">1 per 10 users per day</span></div>
+    <div class="num-pill"><span class="num-big">115/s</span><span class="num-label">Writes per second</span><span class="num-why">10M ÷ 86,400 seconds</span></div>
+    <div class="num-pill"><span class="num-big">11,500/s</span><span class="num-label">Reads per second</span><span class="num-why">115 × 100 (read:write ratio)</span></div>
+    <div class="num-pill"><span class="num-big">100:1</span><span class="num-label">Read : Write ratio</span><span class="num-why">People click more than they create</span></div>
+    <div class="num-pill"><span class="num-big">345/s</span><span class="num-label">Peak writes (3x)</span><span class="num-why">Always plan for 3× average traffic</span></div>
+  </div>
+
+  <pre>
+<span class="comment">// Full derivation — speak this out loud in the interview</span>
+DAU                    = 100,000,000
+URL creation rate      = DAU × 0.1 = 10,000,000 / day
+Seconds in a day       = 24 × 60 × 60 = 86,400
+Write TPS              = 10,000,000 / 86,400 ≈ <span class="num">115</span> writes/sec
+
+Read:Write ratio       = <span class="num">100</span>:1  (users click far more than they create)
+Read TPS               = 115 × 100 = <span class="num">11,500</span> reads/sec
+
+Peak traffic (3× avg)  = 345 writes/sec, 34,500 reads/sec
+  </pre>
+
+  <h3 class="section-title">Storage Estimation</h3>
+  <pre>
+<span class="comment">// Per-record breakdown</span>
+short_code    =   8  bytes   (<span class="string">base62, 6-8 chars</span>)
+long_url      = 200  bytes   (<span class="string">average URL length</span>)
+user_id       =  16  bytes   (<span class="string">UUID = 128-bit</span>)
+created_at    =   8  bytes   (<span class="string">TIMESTAMPTZ = 8 bytes in Postgres</span>)
+expires_at    =   8  bytes
+is_active     =   1  byte
+metadata      =  60  bytes   (<span class="string">geo, IP, custom alias flag, etc</span>)
+               ─────────────
+Total         ≈ <span class="num">300</span> bytes per row
+
+5-year total rows = 10M/day × 365 × 5 = <span class="num">18.25 billion rows</span>
+Raw storage       = 18.25B × 300B     = <span class="num">5.5 TB</span>
+Replication (RF=3)= 5.5 × 3          = <span class="num">16.5 TB</span>
+Index overhead 20%                    ≈ <span class="num">20 TB</span> total on disk
+  </pre>
+
+  <h3 class="section-title">URL Length — Why 6 Characters?</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">What is base62?</div>
+      <p>Characters: <code>a-z</code> (26) + <code>A-Z</code> (26) + <code>0-9</code> (10) = 62 characters. All URL-safe. No encoding needed.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wh">Why not base64?</div>
+      <p>Base64 uses <code>+</code> and <code>/</code> which are URL-special characters. They need percent-encoding in URLs. Base62 avoids this entirely.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wn">Why 6-8 chars?</div>
+      <p>base62^6 = 56 billion combinations. base62^7 = 3.5 trillion. 18.25 billion records over 5 years fits comfortably in 7 chars with room to spare.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">Why not base58?</div>
+      <p>Base58 (used by Bitcoin) removes visually confusing chars: <code>0, O, l, I</code>. Valid choice if URLs will be typed by humans. Minor trade-off: slightly fewer combinations per character.</p>
+    </div>
+  </div>
+
+  <h3 class="section-title">Bandwidth & Latency Targets</h3>
+  <pre>
+Write bandwidth: 115 w/s × 2 KB (request) = <span class="num">230 KB/s</span> inbound
+Read bandwidth:  11,500 r/s × 500 B (302 response) = <span class="num">5.7 MB/s</span> outbound
+Peak read:       34,500 r/s × 500 B = <span class="num">17 MB/s</span> outbound
+
+Latency targets:
+  p50 redirect latency: &lt; <span class="num">10ms</span>  (CDN hit)
+  p99 redirect latency: &lt; <span class="num">50ms</span>  (cache hit)
+  p99 redirect latency: &lt; <span class="num">200ms</span> (DB hit, worst case)
+
+Cache math:
+  If L1 hit rate = 80%, L2 = 18%, L3 = 1.5%:
+  DB reads = 11,500 × 0.005 = <span class="num">57 reads/sec</span> to Cassandra — trivial!
+  </pre>
+
+  <div class="iq">
+    <div class="iq-q" onclick="toggleIQ(this)">
+      <span class="iq-q-icon">Q</span>
+      <span class="iq-q-text">"Why 100:1 read:write ratio? How did you arrive at that?"</span>
+    </div>
+    <div class="iq-a">
+      <strong>Answer:</strong> Think about real behaviour. A marketing team creates 1 short URL for a campaign. That URL gets shared on social media and clicked by 10,000 people. A developer creates a short URL for documentation — it gets clicked every time someone reads the docs. The read:write ratio reflects that URLs are created once but clicked many, many times. 100:1 is a reasonable baseline; for viral URLs it could be 1,000,000:1. This ratio justifies our entire architecture: heavy caching, read replicas, CDN, separate read DB.
+    </div>
+  </div>
+</div>
+
+<!-- ID GENERATION -->
+<div class="chapter" id="ch-hashing">
+  <h2 class="chapter-title">ID Generation & Hashing</h2>
+  <p>The core question: how do you generate a globally unique 6-8 character short URL across multiple servers in multiple continents without collisions?</p>
+
+  <div class="box box-danger">
+    <p>⚠️ <strong>Common wrong answer:</strong> "I'll just hash the long URL with MD5 and take the first 6 characters." This fails at scale due to the birthday paradox. Know exactly WHY it fails before proposing it.</p>
+  </div>
+
+  <h3 class="section-title">Approach 1 — MD5 Truncation (Naive, Wrong)</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">What</div>
+      <p>Hash the long URL with MD5, take first 6 characters of the hex output, encode as base62.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label dr">Why it fails</div>
+      <p>Birthday paradox: with 56B combinations and 18B URLs, collision probability grows non-linearly. At 50% of space used, ~50% of new URLs collide. Retry loop under heavy load becomes O(n) unbounded.</p>
+    </div>
+    <div class="fivew-item full">
+      <div class="fivew-label dr">Birthday Paradox — the exact math</div>
+      <p>If you randomly pick from N items, you expect your first collision at approximately √N picks. With base62^6 = 56 billion combinations: first collision expected at √(56B) ≈ 237,000 URLs. At 10M URLs/day, you hit collisions within hours. This is catastrophic.</p>
+    </div>
+  </div>
+
+  <h3 class="section-title">Approach 2 — Pre-Generated Pool (Recommended)</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">What</div>
+      <p>Pre-generate thousands of unique short codes and store them in a pool table. On write request: atomically pop one. Refill the pool asynchronously when it drops below threshold.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wh">Why</div>
+      <p>Removes all collision handling from the write path. The pool contains only unique, verified codes. Pop is O(1), no retries, no race conditions within a region.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wn">When to use</div>
+      <p>When write latency must be ultra-low and predictable. When you can afford a background job for pre-generation. Not suitable if you need truly random-looking URLs with no pattern.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">How — SKIP LOCKED</div>
+      <p><code>SELECT ... FOR UPDATE SKIP LOCKED</code> is the key. Multiple workers can pop from the pool concurrently — each skips rows already locked by others. No deadlocks, no waits, true parallelism.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label ad">Advantage</div>
+      <p>O(1) write path. No collisions at runtime. Predictable latency. Easy to monitor pool health. Survives burst traffic (pool absorbs the load).</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label dr">Drawback</div>
+      <p>Cross-region coordination is impossible — two regions cannot share one pool without a central coordinator (defeats the purpose). Solution: regional pools with prefixes.</p>
+    </div>
+  </div>
+
+  <pre>
+<span class="comment">-- Pre-generation job (runs per region, independently)</span>
+<span class="keyword">INSERT INTO</span> url_pool (short_code, region, taken)
+<span class="keyword">SELECT</span> base62(nextval(<span class="string">'url_seq'</span>)), <span class="string">'US-EAST'</span>, <span class="keyword">false</span>
+<span class="keyword">FROM</span> generate_series(<span class="num">1</span>, <span class="num">10000</span>);
+
+<span class="comment">-- Atomic pop — O(1), concurrent-safe, no deadlock</span>
+<span class="keyword">WITH</span> popped <span class="keyword">AS</span> (
+  <span class="keyword">SELECT</span> short_code <span class="keyword">FROM</span> url_pool
+  <span class="keyword">WHERE</span> taken = <span class="keyword">false</span>
+    <span class="keyword">AND</span> region = <span class="string">'US-EAST'</span>
+  <span class="keyword">LIMIT</span> <span class="num">1</span>
+  <span class="keyword">FOR UPDATE SKIP LOCKED</span>   <span class="comment">-- ← KEY: skips locked rows instantly</span>
+)
+<span class="keyword">UPDATE</span> url_pool <span class="keyword">SET</span> taken = <span class="keyword">true</span>
+<span class="keyword">WHERE</span> short_code = (SELECT short_code FROM popped)
+<span class="keyword">RETURNING</span> short_code;
+
+<span class="comment">-- SKIP LOCKED explanation:</span>
+<span class="comment">-- Worker A locks row "abc123" → Worker B sees it locked → skips it</span>
+<span class="comment">-- Worker B immediately takes "def456" → no wait, no deadlock</span>
+<span class="comment">-- 100 concurrent workers can pop simultaneously</span>
+  </pre>
+
+  <div class="box box-warn">
+    <p>⚡ <strong>Regional pool problem:</strong> US-East and EU cannot share one pool. If both try to pop the same code simultaneously, we get duplicates. Solution: give each region a <strong>prefix</strong>. US=1xxxx, EU=2xxxx, Asia=3xxxx. Prefixes guarantee global uniqueness. Each region manages its own pool independently.</p>
+  </div>
+
+  <h3 class="section-title">Approach 3 — Snowflake ID (Best Fallback)</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">What</div>
+      <p>A 64-bit integer composed of: timestamp bits + region/node ID bits + sequence bits. No database needed. Each server generates IDs independently. Then base62-encode the integer to get the short code.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wh">Why it works</div>
+      <p>Uniqueness is guaranteed by construction: same timestamp + same node can never produce the same sequence number. No central coordinator. No lock. Pure mathematics.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wn">When to use</div>
+      <p>When the pool is empty (circuit breaker fallback). When you want no-dependency ID generation. When you need IDs to be monotonically increasing (good for DB B-tree index locality).</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">How — bit layout</div>
+      <p>41 bits for timestamp (69 years), 6 bits for region (64 regions), 6 bits for node (64 nodes per region), 11 bits for sequence (2048 IDs per millisecond per node). Total: 64 bits.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label ad">Advantage</div>
+      <p>No coordinator. No database. No collision. Sortable by time. Good B-tree locality. Survives any infrastructure failure.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label dr">Drawback</div>
+      <p>Clock skew: if a server's clock drifts backward, you can generate duplicate IDs. Mitigation: wait until clock catches up, or use NTP with tight synchronisation.</p>
+    </div>
+  </div>
+
+  <pre>
+<span class="comment">// Snowflake ID bit layout</span>
+<span class="comment">// ┌──────────────────────┬──────────┬──────────┬───────────┐</span>
+<span class="comment">// │     41 bits          │  6 bits  │  6 bits  │  11 bits  │</span>
+<span class="comment">// │  timestamp (ms)      │ regionId │  nodeId  │ sequence  │</span>
+<span class="comment">// └──────────────────────┴──────────┴──────────┴───────────┘</span>
+<span class="comment">// 41 bits → 2^41 ms = 69 years from custom EPOCH</span>
+<span class="comment">// 6 bits  → 64 regions max</span>
+<span class="comment">// 6 bits  → 64 nodes per region</span>
+<span class="comment">// 11 bits → 2048 IDs per millisecond per node</span>
+
+<span class="keyword">public class</span> <span class="type">SnowflakeIdGenerator</span> {
+    <span class="keyword">private static final long</span> EPOCH = <span class="num">1700000000000L</span>; <span class="comment">// Nov 2023</span>
+    <span class="keyword">private final long</span> regionId;
+    <span class="keyword">private final long</span> nodeId;
+    <span class="keyword">private long</span> sequence = <span class="num">0</span>;
+    <span class="keyword">private long</span> lastTimestamp = <span class="num">-1</span>;
+
+    <span class="keyword">public synchronized long</span> nextId() {
+        <span class="keyword">long</span> ts = System.currentTimeMillis() - EPOCH;
+        <span class="keyword">if</span> (ts == lastTimestamp) {
+            sequence = (sequence + <span class="num">1</span>) &amp; <span class="num">0x7FFL</span>; <span class="comment">// 11-bit mask</span>
+            <span class="keyword">if</span> (sequence == <span class="num">0</span>) ts = waitNextMs(lastTimestamp);
+        } <span class="keyword">else</span> { sequence = <span class="num">0</span>; }
+        lastTimestamp = ts;
+        <span class="keyword">return</span> (ts &lt;&lt; <span class="num">23</span>) | (regionId &lt;&lt; <span class="num">17</span>) | (nodeId &lt;&lt; <span class="num">11</span>) | sequence;
+    }
+
+    <span class="keyword">public</span> String shortCode() {
+        <span class="keyword">return</span> Base62.encode(nextId()); <span class="comment">// → 7 char string</span>
+    }
+}
+  </pre>
+
+  <h3 class="section-title">Circuit Breaker Pattern — Pool Empty Scenario</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">What</div>
+      <p>A circuit breaker monitors the health of a resource (here: the URL pool). When the pool is empty or the refill job is dead, it "trips" and switches the entire system to a fallback path.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wh">Why</div>
+      <p>Without a circuit breaker: empty pool → all writes fail → service down. With circuit breaker: empty pool → switch to Snowflake ID generation → service continues at slightly higher latency. Graceful degradation over hard failure.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">3 States</div>
+      <p><strong>CLOSED:</strong> Normal. Pool requests flow through. <strong>OPEN:</strong> Pool failed. All requests routed to Snowflake fallback. <strong>HALF-OPEN:</strong> Probe: try pool once. If succeeds, close. If fails, stay open.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label ad">Advantage</div>
+      <p>Prevents cascading failures. Automatic recovery. No human intervention needed. System survives a dead refill job at 3 AM.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label dr">Drawback</div>
+      <p>State management complexity. False positives can unnecessarily switch to fallback. Need tuning: how many failures trigger open state? How long before half-open probe?</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wn">When to use</div>
+      <p>Any time you have a primary path and a fallback path. Pool vs Snowflake. Redis vs DB. Primary region vs secondary region.</p>
+    </div>
+  </div>
+
+  <pre>
+<span class="comment">// Predictive monitoring — Staff-level signal</span>
+<span class="comment">// Don't alert when pool = 0 (already broken)</span>
+<span class="comment">// Alert when pool will hit 0 in 10 minutes</span>
+
+<span class="keyword">double</span> consumptionRate = getConsumedPerSecond(); <span class="comment">// e.g. 115/s</span>
+<span class="keyword">long</span>   remaining       = getPoolRemaining();       <span class="comment">// e.g. 50,000</span>
+<span class="keyword">double</span> timeToEmpty     = remaining / consumptionRate; <span class="comment">// seconds</span>
+
+<span class="keyword">if</span> (timeToEmpty &lt; <span class="num">600</span>) {  <span class="comment">// &lt; 10 minutes</span>
+    alertOncall(<span class="string">"Pool empties in "</span> + timeToEmpty + <span class="string">"s — refill NOW"</span>);
+}
+<span class="keyword">if</span> (timeToEmpty &lt; <span class="num">120</span>) {  <span class="comment">// &lt; 2 minutes — emergency</span>
+    circuitBreaker.trip();  <span class="comment">// switch to Snowflake immediately</span>
+}
+  </pre>
+</div>
+
+<!-- CACHE -->
+<div class="chapter" id="ch-cache">
+  <h2 class="chapter-title">Caching — All Layers</h2>
+  <p>Caching is what makes an 11,500 reads/sec system survive with only 57 database reads/sec. The three layers work together: each catches what the previous missed.</p>
+
+  <div class="box box-gold">
+    <p>🏆 <strong>Key insight:</strong> The goal is 99%+ cache hit rate. At 11,500 r/s with 99.5% hit rate, only 57 r/s reach Cassandra. This is the entire reason caching exists — to make the database irrelevant for 99% of traffic.</p>
+  </div>
+
+  <h3 class="section-title">L1 — Caffeine (In-Process Cache)</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">What</div>
+      <p>A Java in-memory cache running inside the same JVM as your application. No network call. Sub-millisecond access. Uses the W-TinyLFU algorithm for near-optimal eviction.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wh">Why Caffeine over Guava?</div>
+      <p>Guava uses LRU (Least Recently Used). Caffeine uses W-TinyLFU — a window-based tiny least-frequently-used algorithm. W-TinyLFU achieves near-optimal hit rate for skewed (Zipf) distributions like URL access patterns. 10-30% better hit rate than pure LRU.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">How — W-TinyLFU</div>
+      <p>Uses a Count-Min Sketch (probabilistic frequency counter, O(1) space) to estimate how often each key is accessed. Items admitted to main cache only if their frequency exceeds the victim being evicted. A "window" cache handles newly popular items before they have frequency history.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wn">When to use</div>
+      <p>Any read-heavy Java application. Data that fits in heap memory (10k–500k entries). When network round-trip to Redis would dominate latency.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label ad">Advantages</div>
+      <p>Zero network overhead. Sub-microsecond access. No external dependency. Survives Redis outage. Best hit rate for skewed access patterns.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label dr">Drawbacks</div>
+      <p>Per-JVM cache — 10 instances = 10 separate caches. Cache staleness between instances (eventual consistency). Consumes JVM heap. Lost on restart. Not shared across services.</p>
+    </div>
+  </div>
+
+  <pre>
+<span class="type">Cache</span>&lt;String, String&gt; l1Cache = Caffeine.newBuilder()
+    .maximumSize(<span class="num">10_000</span>)                   <span class="comment">// top 10k URLs in memory</span>
+    .expireAfterWrite(<span class="num">5</span>, TimeUnit.MINUTES)  <span class="comment">// staleness limit</span>
+    .recordStats()                         <span class="comment">// enables hitRate() metric</span>
+    .build();
+
+<span class="comment">// Access — absolutely zero network call</span>
+String longUrl = l1Cache.getIfPresent(shortCode);
+<span class="keyword">if</span> (longUrl == <span class="keyword">null</span>) {
+    longUrl = l2Cache.get(shortCode);      <span class="comment">// fall to Redis</span>
+    l1Cache.put(shortCode, longUrl);       <span class="comment">// populate L1</span>
+}
+
+<span class="comment">// Count-Min Sketch — how W-TinyLFU estimates frequency</span>
+<span class="comment">// 4 hash functions, each maps key to a counter array cell</span>
+<span class="comment">// Frequency estimate = minimum of the 4 cells</span>
+<span class="comment">// Space: O(1) regardless of number of distinct keys</span>
+<span class="comment">// Error: bounded by ε with probability 1-δ</span>
+  </pre>
+
+  <h3 class="section-title">L2 — Redis Cluster (Regional Cache)</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">What</div>
+      <p>An in-memory key-value store running as a separate service, shared across all application instances in a region. Accessed via network (< 1ms within same datacenter).</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wh">Why Redis over Memcached?</div>
+      <p>Redis supports data structures (strings, hashes, sorted sets, counters), persistence, pub/sub, Lua scripting, and cluster mode. Memcached is simpler but has no persistence or advanced structures. Redis is the default choice for most production systems.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">LFU eviction — allkeys-lfu</div>
+      <p>With <code>maxmemory-policy allkeys-lfu</code>, Redis uses LFU to decide what to evict. It maintains a frequency counter per key (using a probabilistic approximation — Morris counter). Keys with lowest frequency are evicted first, regardless of recency. Perfect for URL shortener — viral URLs stay cached even if not accessed for hours.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wn">When to use</div>
+      <p>Shared cache across multiple application instances. Data too large for L1 heap. When you need persistence (RDB/AOF) or pub/sub. Cross-service caching.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label ad">Advantages</div>
+      <p>Shared across all instances (no per-instance staleness). Large capacity (limited by RAM). Rich data structures. TTL per key. Atomic operations. Persistence options.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label dr">Drawbacks</div>
+      <p>Network hop (1–5ms). Single point of failure (mitigated by Redis Sentinel or Cluster). Memory cost. Serialisation overhead. Cluster resharding complexity.</p>
+    </div>
+  </div>
+
+  <h3 class="section-title">The Thundering Herd Problem — Full Deep Dive</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">What</div>
+      <p>A popular URL's cache entry expires. At that exact moment, 10,000 simultaneous requests arrive. All miss the cache. All 10,000 hit Cassandra simultaneously. Cassandra gets overloaded and dies. System cascades to failure.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wh">Why it happens</div>
+      <p>Viral URLs get massive concurrent traffic. TTL expiry is a simultaneous event. Without protection, the cache miss translates directly to a DB spike proportional to traffic volume.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">Solution: SETNX Mutex</div>
+      <p><code>SETNX</code> = SET if Not eXists. First thread to call it "wins" and fetches from DB. All others see the lock exists and wait. When the winner populates the cache, all others read from cache. DB sees only 1 request instead of 10,000.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label ad">Result</div>
+      <p>DB sees exactly 1 request per cache miss, regardless of concurrent traffic volume. Thundering herd completely eliminated.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label dr">Risk</div>
+      <p>Lock holder crashes mid-fetch → lock never released → all waiting threads starve. Mitigation: always set a TTL on the lock (e.g. 500ms). If TTL expires without cache being populated, next thread retries.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wn">Also called</div>
+      <p>Cache stampede, dogpile effect. Same problem, different names. Know all three terms.</p>
+    </div>
+  </div>
+
+  <pre>
+<span class="comment">// SETNX mutex — prevents thundering herd / cache stampede</span>
+<span class="keyword">public</span> String getWithMutex(String shortCode) {
+    <span class="comment">// 1. Try cache first</span>
+    String cached = redis.get(shortCode);
+    <span class="keyword">if</span> (cached != <span class="keyword">null</span>) <span class="keyword">return</span> cached;
+
+    String lockKey = <span class="string">"lock:"</span> + shortCode;
+    String lockVal = UUID.randomUUID().toString(); <span class="comment">// unique owner ID</span>
+
+    <span class="comment">// 2. Try to acquire lock (NX=only if not exists, PX=expire in 500ms)</span>
+    Boolean acquired = redis.set(lockKey, lockVal,
+        SetParams.setParams().nx().px(<span class="num">500</span>));
+
+    <span class="keyword">if</span> (acquired != <span class="keyword">null</span>) {
+        <span class="comment">// 3. WE got the lock — fetch from DB</span>
+        <span class="keyword">try</span> {
+            String longUrl = cassandra.get(shortCode);
+            redis.setex(shortCode, <span class="num">86400</span>, longUrl); <span class="comment">// cache 24h</span>
+            <span class="keyword">return</span> longUrl;
+        } <span class="keyword">finally</span> {
+            <span class="comment">// 4. Release lock ONLY if we still own it (atomic Lua script)</span>
+            redis.eval(<span class="string">"if redis.call('get',KEYS[1])==ARGV[1] "</span> +
+                       <span class="string">"then return redis.call('del',KEYS[1]) "</span> +
+                       <span class="string">"else return 0 end"</span>,
+                List.of(lockKey), List.of(lockVal));
+        }
+    } <span class="keyword">else</span> {
+        <span class="comment">// 5. SOMEONE ELSE has lock — wait and retry</span>
+        Thread.sleep(<span class="num">50</span>);
+        <span class="keyword">return</span> redis.get(shortCode); <span class="comment">// should be populated now</span>
+    }
+}
+  </pre>
+
+  <h3 class="section-title">L3 — CDN Edge Cache</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">What</div>
+      <p>A distributed network of edge servers globally (CloudFront, Fastly, Cloudflare). Caches the redirect response (302 + Location header) at the edge closest to the user. Tokyo user gets served from Tokyo edge, not from your US-East datacenter.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wh">Why</div>
+      <p>Eliminates intercontinental latency for hot URLs. A cache hit at CDN = ~5ms instead of ~200ms (Asia→US round trip). For viral URLs with millions of clicks, CDN handles 99% of load without touching your infrastructure.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label dr">Critical drawback</div>
+      <p>CDN cache is hard to invalidate instantly. Purging a URL from all global edge nodes takes 1–5 minutes. If you delete or update a URL, users may get the old redirect for minutes. This is why CDN TTL should be short (1 hour max) for mutable URLs.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">Invalidation</div>
+      <p>Call CDN invalidation API (e.g. CloudFront CreateInvalidation) when a URL is updated or deleted. Propagates globally in 1–5 minutes. For instant invalidation, use short TTL instead of explicit purge.</p>
+    </div>
+  </div>
+
+  <h3 class="section-title">The Three Cache Failure Modes</h3>
+  <div class="card">
+    <div class="card-title">Cache Penetration</div>
+    <p><strong>What:</strong> Requests for short codes that don't exist in the system bypass cache every time (cache returns null → hits DB → DB returns null → nothing to cache → infinite DB hits).</p>
+    <p><strong>Fix:</strong> Cache negative results (<code>"NULL"</code> with short TTL like 60s). Or use a Bloom filter at the API gateway: if the Bloom filter says "definitely not exists", return 404 immediately without touching cache or DB.</p>
+    <p><strong>Bloom filter guarantee:</strong> Zero false negatives (if item is in the filter, it's definitely in the system). ~1% false positives (might say item exists when it doesn't — harmless, just a cache miss).</p>
+  </div>
+  <div class="card">
+    <div class="card-title">Cache Avalanche</div>
+    <p><strong>What:</strong> Many cache entries expire at the same time → mass DB requests → DB overwhelmed → system down.</p>
+    <p><strong>Cause:</strong> All entries written at the same time with the same TTL (e.g., after a service restart or cold start).</p>
+    <p><strong>Fix:</strong> Add random jitter to TTL: <code>TTL = baseTTL + random(0, baseTTL × 0.2)</code>. This spreads expiry events over time instead of bunching them.</p>
+  </div>
+  <div class="card">
+    <div class="card-title">Cache Pollution</div>
+    <p><strong>What:</strong> A scraper or bot accesses millions of unique, low-popularity URLs once each. These fill the cache, evicting frequently-accessed popular URLs. Cache hit rate drops catastrophically.</p>
+    <p><strong>Fix:</strong> LFU eviction (Caffeine W-TinyLFU, Redis allkeys-lfu). Items with frequency=1 (accessed once) are evicted before items with frequency=1000. Scraper traffic cannot pollute the cache with LFU.</p>
+  </div>
+
+  <div class="iq">
+    <div class="iq-q" onclick="toggleIQ(this)">
+      <span class="iq-q-icon">Q</span>
+      <span class="iq-q-text">"Redis goes down at 3 AM. What happens to your system?"</span>
+    </div>
+    <div class="iq-a">
+      <strong>Key insight:</strong> Redis must never be a hard dependency. Design the system so Redis failure causes degradation, not failure.<br><br>
+      L1 Caffeine (in-process) still serves 80% of reads — zero Redis involvement. The 20% that miss L1 fall through directly to Cassandra. At 11,500 r/s with 80% L1 hit rate, only 2,300 r/s reach Cassandra — well within capacity. Circuit breaker on Redis connection pool disables the L2 path and routes directly to DB. p99 latency increases from 20ms to 50ms. Service degrades gracefully; it does not fail. This is why L1 in-process cache is critical — it's your shield when external dependencies die.
+    </div>
+  </div>
+</div>
+
+<!-- DATABASE -->
+<div class="chapter" id="ch-database">
+  <h2 class="chapter-title">Database Design</h2>
+  <p>Why two databases? Because read and write operations have fundamentally different requirements that cannot be optimally satisfied by a single data store at this scale.</p>
+
+  <div class="box box-info">
+    <p><strong>CQRS — Command Query Responsibility Segregation:</strong> Separate your write model (commands that change state) from your read model (queries that return data). Each store is independently optimised, scaled, and tuned. This is not over-engineering at 100M DAU — it's necessary.</p>
+  </div>
+
+  <h3 class="section-title">PostgreSQL — Write Database</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">What</div>
+      <p>A relational database with full ACID guarantees, used exclusively for the write path. All URL creation, update, and deletion goes here. Never touched by the read path.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wh">Why PostgreSQL</div>
+      <p>ACID transactions ensure no duplicate short codes. UNIQUE constraint is a hard database-level guarantee. WAL (Write-Ahead Log) enables reliable async replication to Cassandra and other replicas. Rich SQL for complex write-side queries (user dashboards, bulk operations).</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">ACID explained</div>
+      <p><strong>Atomicity:</strong> Write succeeds entirely or fails entirely. No partial writes. <strong>Consistency:</strong> UNIQUE constraint enforced at DB level. <strong>Isolation:</strong> Concurrent writes don't interfere. <strong>Durability:</strong> Committed writes survive crashes (WAL + fsync).</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label dr">Drawbacks</div>
+      <p>Doesn't scale horizontally for reads (hence Cassandra for reads). Single-region primary means intercontinental writes have higher latency. Complex sharding if writes exceed single-machine capacity.</p>
+    </div>
+    <div class="fivew-item full">
+      <div class="fivew-label ad">WAL — Write-Ahead Log</div>
+      <p>Every data change in PostgreSQL is written to the WAL (a sequential log file) BEFORE being applied to the actual data files. This enables: crash recovery (replay WAL on restart), replication (stream WAL to replicas), and point-in-time recovery (replay WAL to any past moment). Logical replication streams WAL to Cassandra and other consumers.</p>
+    </div>
+  </div>
+
+  <pre>
+<span class="comment">-- PostgreSQL schema — write-optimised</span>
+<span class="keyword">CREATE TABLE</span> url_mappings (
+    id           BIGINT         <span class="keyword">PRIMARY KEY</span>,         <span class="comment">-- Snowflake ID</span>
+    short_code   VARCHAR(<span class="num">8</span>)    <span class="keyword">NOT NULL UNIQUE</span>,     <span class="comment">-- UNIQUE = DB-level guarantee</span>
+    long_url     TEXT           <span class="keyword">NOT NULL</span>,
+    user_id      UUID,                               <span class="comment">-- NULL = anonymous</span>
+    created_at   TIMESTAMPTZ    <span class="keyword">DEFAULT NOW</span>(),
+    expires_at   TIMESTAMPTZ,                        <span class="comment">-- NULL = no expiry</span>
+    is_active    BOOLEAN        <span class="keyword">DEFAULT TRUE</span>,
+    custom_alias BOOLEAN        <span class="keyword">DEFAULT FALSE</span>
+);
+
+<span class="comment">-- Indexes — each one has a specific purpose</span>
+<span class="keyword">CREATE UNIQUE INDEX</span> idx_short_code
+    <span class="keyword">ON</span> url_mappings(short_code);              <span class="comment">-- fast lookup by short code</span>
+
+<span class="keyword">CREATE INDEX</span> idx_user_id
+    <span class="keyword">ON</span> url_mappings(user_id);                 <span class="comment">-- user's URL list</span>
+
+<span class="keyword">CREATE INDEX</span> idx_expires_active
+    <span class="keyword">ON</span> url_mappings(expires_at)
+    <span class="keyword">WHERE</span> expires_at <span class="keyword">IS NOT NULL</span>;           <span class="comment">-- PARTIAL INDEX: only non-null rows</span>
+<span class="comment">-- Partial index is smaller and faster than full index</span>
+<span class="comment">-- Only indexes the ~10% of rows that have an expiry date</span>
+  </pre>
+
+  <h3 class="section-title">Cassandra — Read Database</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">What</div>
+      <p>A distributed NoSQL database optimised for high-throughput key-value reads. Multi-region active-active. No single point of failure. Scales horizontally by adding nodes.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wh">Why Cassandra for reads</div>
+      <p>Our read pattern is simple: given short_code, return long_url. Cassandra is a masterclass at exactly this — single-key lookups at massive scale. It distributes data across nodes using consistent hashing, so any node can serve any key. Adding more nodes linearly increases throughput.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">Partition key</div>
+      <p>In Cassandra, the partition key determines which node stores the data. Our partition key = <code>short_code</code>. High cardinality (millions of unique codes) means data is spread evenly across all nodes. No hot partitions.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wn">Consistent hashing</div>
+      <p>Cassandra maps each short_code to a token on a ring. Each node owns a range of tokens. When a node is added or removed, only the adjacent tokens are remapped — not all data. This is why Cassandra scales without downtime.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label ad">Advantages</div>
+      <p>Active-active multi-region. No primary node (any node can serve reads). Linear scalability. Tunable consistency (ONE, LOCAL_QUORUM, QUORUM). Built-in replication factor. No joins = no lock contention.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label dr">Drawbacks</div>
+      <p>No ACID. No joins. No secondary indexes at scale. Schema must be designed for access patterns (not normalisation). Compaction can cause latency spikes. Repair jobs required for consistency.</p>
+    </div>
+  </div>
+
+  <pre>
+<span class="comment">-- Cassandra keyspace with multi-region replication</span>
+<span class="keyword">CREATE KEYSPACE</span> url_shortener
+<span class="keyword">WITH</span> replication = {
+    <span class="string">'class'</span>: <span class="string">'NetworkTopologyStrategy'</span>,
+    <span class="string">'us_east'</span>: <span class="num">3</span>,   <span class="comment">-- 3 replicas in US-East</span>
+    <span class="string">'eu_west'</span>: <span class="num">3</span>,   <span class="comment">-- 3 replicas in EU-West</span>
+    <span class="string">'asia_pac'</span>: <span class="num">3</span>   <span class="comment">-- 3 replicas in Asia-Pacific</span>
+};
+
+<span class="comment">-- Primary lookup table</span>
+<span class="keyword">CREATE TABLE</span> url_mappings (
+    short_code   TEXT,
+    long_url     TEXT,
+    created_at   TIMESTAMP,
+    expires_at   TIMESTAMP,
+    is_active    BOOLEAN,
+    <span class="keyword">PRIMARY KEY</span> (short_code)   <span class="comment">-- short_code IS the partition key</span>
+) <span class="keyword">WITH</span> compaction = {<span class="string">'class'</span>: <span class="string">'LeveledCompactionStrategy'</span>};
+
+<span class="comment">-- LeveledCompactionStrategy (LCS) vs SizeTieredCompactionStrategy (STCS)</span>
+<span class="comment">-- STCS: better for write-heavy. Large SSTable merges. Higher read amplification.</span>
+<span class="comment">-- LCS:  better for read-heavy. Maintains sorted levels. Lower read amplification.</span>
+<span class="comment">-- For URL shortener (100:1 read:write) → LCS is correct choice.</span>
+  </pre>
+
+  <h3 class="section-title">Hot Partition Problem — Deep Dive</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">What happens</div>
+      <p>A viral URL (e.g., World Cup score link) gets 10 million clicks in 60 seconds. All clicks → same Cassandra partition key → same node → node CPU at 100% → reads slow → eventually node dies → other nodes can't replicate fast enough → cascade failure.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">Solution: Deterministic bucketing</div>
+      <p>Add a <code>bucket_id</code> to the partition key. Bucket = <code>hash(short_code) % N</code>. Since the hash is deterministic, both read and write always go to the same bucket — no scatter-gather needed. Spreads load across N partitions.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label dr">Wrong solution</div>
+      <p>Random bucket on write, then scatter-gather on read (query all N buckets). This turns 1 read into N reads. At 10M r/min with N=100, you get 1 billion Cassandra queries per minute. Worse than the original problem.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label ad">Why it works</div>
+      <p>Consistent hashing + deterministic bucket = no coordination needed. Write knows exactly which bucket. Read knows exactly which bucket. O(1) lookup, load spread across N nodes.</p>
+    </div>
+  </div>
+
+  <h3 class="section-title">ClickHouse — Analytics Database</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">What</div>
+      <p>A columnar OLAP (Online Analytical Processing) database designed for high-speed aggregations over large datasets. Stores data column-by-column instead of row-by-row.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wh">Why columnar for analytics</div>
+      <p>Query: "total clicks on URL X per hour for the last 30 days." This reads only the <code>click_count</code> and <code>click_hour</code> columns — ignoring all other columns. Row-based DBs read entire rows even for single-column aggregations. Columnar = 10-100x faster for analytical queries.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">Position in architecture</div>
+      <p>Never in the write path. Kafka consumer reads <code>url.clicked</code> events → aggregates → bulk inserts into ClickHouse. Decoupled from user-facing latency. Analytics can be delayed by seconds or minutes — that's acceptable.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wn">When BigQuery instead</div>
+      <p>BigQuery (Google's managed columnar DB) when you want zero infrastructure management. ClickHouse when you want self-hosted with more control and lower cost at scale. Both are columnar, append-only, eventual consistency.</p>
+    </div>
+  </div>
+
+  <div class="tbl-wrap">
+    <table>
+      <tr><th>Database</th><th>CAP</th><th>ACID</th><th>Scale pattern</th><th>Best for</th><th>URL Shortener role</th></tr>
+      <tr><td>PostgreSQL</td><td>CP</td><td>Yes</td><td>Vertical + read replicas</td><td>Writes, transactions, complex queries</td><td>Write primary</td></tr>
+      <tr><td>Cassandra</td><td>AP</td><td>No</td><td>Horizontal (add nodes)</td><td>High-throughput key-value reads, multi-region</td><td>Read store</td></tr>
+      <tr><td>Redis</td><td>AP</td><td>No</td><td>Cluster sharding</td><td>Caching, rate limiting, pub/sub</td><td>L2 Cache</td></tr>
+      <tr><td>ClickHouse</td><td>AP</td><td>No</td><td>Horizontal sharding</td><td>Analytics, columnar aggregations</td><td>Analytics store</td></tr>
+      <tr><td>DynamoDB</td><td>AP/CP</td><td>Partial</td><td>Managed horizontal</td><td>Serverless key-value, managed ops</td><td>Alternative to Cassandra</td></tr>
+      <tr><td>CockroachDB</td><td>CP</td><td>Yes</td><td>Horizontal (Raft)</td><td>Geo-distributed ACID SQL</td><td>Alternative if global consistency needed</td></tr>
+    </table>
+  </div>
+</div>
+
+<!-- CONSISTENCY -->
+<div class="chapter" id="ch-consistency">
+  <h2 class="chapter-title">Consistency Models</h2>
+  <p>The hardest topic in distributed systems. Most candidates know CAP. Staff-level candidates know PACELC, LOCAL_QUORUM, read-your-own-writes, and how to solve each with concrete mechanisms.</p>
+
+  <h3 class="section-title">CAP Theorem — What It Actually Means</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">What</div>
+      <p>Eric Brewer's theorem (2000): In the presence of a network <strong>P</strong>artition, a distributed system must choose between <strong>C</strong>onsistency and <strong>A</strong>vailability. You cannot guarantee both.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wh">Why it matters</div>
+      <p>Network partitions are not theoretical — they happen in production regularly (switch failure, network congestion, datacenter isolation). When they happen, your design choice determines whether users see stale data or no data at all.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">URL Shortener choice</div>
+      <p>AP — Availability over Consistency. A stale redirect (301→old URL) is a minor UX issue. A 503 Service Unavailable during a partition is catastrophic. We choose to serve potentially stale data rather than refuse requests.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wn">Common misconception</div>
+      <p>"CA systems" (consistent AND available, no partition tolerance) only exist as single-node databases. Any networked distributed system MUST tolerate partitions — the real choice is always C vs A during a partition.</p>
+    </div>
+  </div>
+
+  <div class="tbl-wrap">
+    <table>
+      <tr><th>System</th><th>CAP Choice</th><th>During Partition Behaviour</th></tr>
+      <tr><td>Cassandra</td><td>AP</td><td>Returns potentially stale data. Continues to accept writes.</td></tr>
+      <tr><td>etcd / ZooKeeper</td><td>CP</td><td>Refuses reads/writes if quorum lost. Safety over availability.</td></tr>
+      <tr><td>DynamoDB</td><td>AP (tunable)</td><td>Eventually consistent by default. Strong consistency optional.</td></tr>
+      <tr><td>Spanner</td><td>CP (TrueTime)</td><td>Globally consistent using atomic clocks. Accepts higher latency.</td></tr>
+      <tr><td>PostgreSQL (single)</td><td>CA*</td><td>*Only works as single node — no real partition tolerance.</td></tr>
+    </table>
+  </div>
+
+  <h3 class="section-title">PACELC — The Real Model</h3>
+  <div class="box box-info">
+    <p><strong>PACELC</strong> extends CAP: "if <strong>P</strong>artition → choose <strong>A</strong>vailability vs <strong>C</strong>onsistency; <strong>E</strong>lse (normal) → choose <strong>L</strong>atency vs <strong>C</strong>onsistency." CAP only covers the partition scenario. PACELC covers the normal operation trade-off too. This is the model production engineers actually use.</p>
+  </div>
+  <pre>
+URL Shortener PACELC position:
+  <span class="keyword">if</span> Partition  → choose <span class="type">Availability</span>  (serve stale data, don't refuse)
+  <span class="keyword">else</span>          → choose <span class="type">Latency</span>       (ONE consistency level, fast reads)
+
+Cassandra is PA/EL: Available during partition, Low-latency normally.
+Spanner is PC/EC:   Consistent during partition, Consistent (higher latency) normally.
+  </pre>
+
+  <h3 class="section-title">Cassandra Consistency Levels — Complete Reference</h3>
+  <div class="tbl-wrap">
+    <table>
+      <tr><th>Level</th><th>Reads from</th><th>Writes to</th><th>Latency</th><th>When to use</th></tr>
+      <tr><td><code>ONE</code></td><td>1 replica</td><td>1 replica</td><td>Lowest</td><td>Fast reads, stale OK. URL redirect reads.</td></tr>
+      <tr><td><code>LOCAL_ONE</code></td><td>1 local DC replica</td><td>1 local DC</td><td>Lowest (no cross-DC)</td><td>Regional reads only</td></tr>
+      <tr><td><code>QUORUM</code></td><td>Majority of ALL replicas</td><td>Majority global</td><td>High (cross-DC)</td><td>Strong consistency globally</td></tr>
+      <tr><td><code>LOCAL_QUORUM</code></td><td>Majority in local DC</td><td>Majority local DC</td><td>Medium (no cross-DC)</td><td>Consistent within region. URL writes.</td></tr>
+      <tr><td><code>ALL</code></td><td>Every replica</td><td>Every replica</td><td>Highest</td><td>Maximum consistency. Fragile — one node down = failure.</td></tr>
+      <tr><td><code>EACH_QUORUM</code></td><td>Quorum per DC</td><td>Quorum per DC</td><td>Highest</td><td>Global quorum. Very expensive.</td></tr>
+    </table>
+  </div>
+  <pre>
+<span class="comment">// Quorum formula — when do you get strong consistency?</span>
+<span class="comment">// R + W > N (RF = replication factor)</span>
+<span class="comment">// RF=3: QUORUM reads (R=2) + QUORUM writes (W=2) → 2+2=4 > 3 ✓</span>
+<span class="comment">// RF=3: ONE reads (R=1) + ONE writes (W=1) → 1+1=2 ≤ 3 ✗ eventual</span>
+
+<span class="comment">// Our choices:</span>
+<span class="comment">// Write to Cassandra: LOCAL_QUORUM (consistent within DC, no cross-DC latency)</span>
+<span class="comment">// Read from Cassandra: ONE (fastest, stale OK for redirects)</span>
+  </pre>
+
+  <h3 class="section-title">Read-Your-Own-Writes — The Hardest Problem</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">The exact problem</div>
+      <p>Tokyo user creates a short URL → written to US-East primary PostgreSQL → async replicated to Asia Cassandra (200ms lag). 50ms later: same user clicks the URL → Asia Cassandra → not replicated yet → returns 404. User sees their own creation fail immediately. Terrible UX.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">Solution 1 — Session affinity (best practical)</div>
+      <p>After a write, return a token: <code>X-Write-Region: us-east, X-Write-Ts: 1234567890</code>. Client sends this header on next request. Gateway sees it and routes reads to US-East for 5 seconds. After 5s, Asia has the data and normal routing resumes.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">Solution 2 — Primary fallback on 404</div>
+      <p>If Asia Cassandra returns null: retry the read against US-East PostgreSQL (source of truth). Cache the result locally in Asia Cassandra (async repair). User gets their URL. Slight tail latency increase but correct result.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">Solution 3 — Global strong consistency</div>
+      <p>Use Spanner or CockroachDB with globally synchronous writes. Solves problem perfectly. But: 200ms write latency (US-to-Asia synchronous), 10× cost, operational complexity. Only justified if business requirement explicitly demands it.</p>
+    </div>
+  </div>
+
+  <h3 class="section-title">Replication Modes — Sync vs Async</h3>
+  <div class="box box-danger">
+    <p>⚠️ <strong>Never do synchronous intercontinental replication for writes.</strong> US→Asia round trip = ~200ms. Waiting for ACK from all 3 DCs = 200ms per write. At 115 writes/sec, each write stacks. Under any variance, this cascades into timeouts. Use async replication with bounded RPO via Kafka instead.</p>
+  </div>
+
+  <div class="tbl-wrap">
+    <table>
+      <tr><th>Mode</th><th>Write latency</th><th>Data loss risk</th><th>Use case</th></tr>
+      <tr><td>Synchronous (all DCs)</td><td>200-400ms</td><td>Zero</td><td>Financial transactions (Spanner)</td></tr>
+      <tr><td>Semi-synchronous (1 DC)</td><td>5-20ms local</td><td>Low (1 DC loss max)</td><td>MySQL semi-sync, high-value writes</td></tr>
+      <tr><td>LOCAL_QUORUM</td><td>5-10ms</td><td>Cross-DC lag only</td><td>Our choice — fast and safe within DC</td></tr>
+      <tr><td>Asynchronous</td><td>1-5ms</td><td>RPO = replication lag</td><td>Analytics, non-critical cross-DC sync</td></tr>
+    </table>
+  </div>
+</div>
+
+<!-- KAFKA -->
+<div class="chapter" id="ch-kafka">
+  <h2 class="chapter-title">Kafka & Event Streaming</h2>
+  <p>Kafka is not just a message queue. It is a durable, replayable, distributed commit log. This distinction is what makes it the backbone of both analytics AND disaster recovery.</p>
+
+  <div class="box box-gold">
+    <p>🏆 <strong>Staff-level insight:</strong> The single most important reason to use Kafka in this system is not analytics — it is <strong>disaster recovery replay</strong>. Without Kafka, if US-East dies, all in-flight writes are lost permanently. With Kafka, every write event is durably stored and replayable, giving you bounded RPO (Recovery Point Objective).</p>
+  </div>
+
+  <h3 class="section-title">Kafka vs Traditional Message Queue</h3>
+  <div class="tbl-wrap">
+    <table>
+      <tr><th>Feature</th><th>Kafka</th><th>RabbitMQ / SQS</th><th>Why it matters</th></tr>
+      <tr><td>Message retention</td><td>Days/weeks (configurable)</td><td>Until consumed</td><td>Kafka allows replay. Queue does not.</td></tr>
+      <tr><td>Multiple consumers</td><td>Yes — consumer groups, independently</td><td>Competing consumers only</td><td>Kafka fans out to analytics, Cassandra, ML simultaneously</td></tr>
+      <tr><td>Replay</td><td>Seek to any past offset</td><td>Impossible</td><td>Replay = disaster recovery, debugging, backfill</td></tr>
+      <tr><td>Throughput</td><td>Millions/sec per partition</td><td>Thousands/sec</td><td>URL click volume can spike to millions</td></tr>
+      <tr><td>Ordering</td><td>Per-partition ordering</td><td>Per-queue (usually)</td><td>All clicks for one URL ordered = correct analytics</td></tr>
+    </table>
+  </div>
+
+  <h3 class="section-title">Key Kafka Configuration — Why Each Setting Matters</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">acks=all</div>
+      <p>Producer waits for ALL in-sync replicas (ISR) to acknowledge the message before considering it sent. Maximum durability. If the leader dies after acks=all, at least one replica has the message. No data loss.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wh">min.insync.replicas=2</div>
+      <p>Minimum number of replicas that must be in-sync for a produce request to succeed. With RF=3 and min.insync.replicas=2: if 2 replicas die, writes fail (rather than risking data loss). This is the safety floor.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">enable.idempotence=true</div>
+      <p>Makes the producer exactly-once at the broker level. Each message gets a sequence number. If a retry delivers a duplicate (network timeout after send), broker deduplicates using the sequence number. Enables exactly-once semantics.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wn">Consumer offset</div>
+      <p>Kafka remembers where each consumer group left off (the offset). If a consumer crashes and restarts, it picks up from where it stopped. No message loss, no re-processing (with idempotent consumers). Offset committed to <code>__consumer_offsets</code> internal topic.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label ad">At-least-once vs Exactly-once</div>
+      <p><strong>At-least-once:</strong> messages delivered one or more times. Consumer must be idempotent (handle duplicates). Simpler to implement. <strong>Exactly-once:</strong> requires idempotent producer + transactional consumer. Harder but no duplicates. For analytics, at-least-once + idempotent aggregation is fine.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label dr">Dead Letter Queue (DLQ)</div>
+      <p>When a consumer fails to process a message after max retries (e.g., malformed event), it sends the message to a DLQ topic instead of blocking. The main consumer continues. DLQ messages are inspected manually or by a separate consumer. Never let one bad message block the entire consumer.</p>
+    </div>
+  </div>
+
+  <pre>
+<span class="comment">// Producer configuration — maximum durability</span>
+Properties props = <span class="keyword">new</span> Properties();
+props.put(<span class="string">"acks"</span>, <span class="string">"all"</span>);                 <span class="comment">// wait for all ISR replicas</span>
+props.put(<span class="string">"min.insync.replicas"</span>, <span class="string">"2"</span>);      <span class="comment">// at least 2 replicas in sync</span>
+props.put(<span class="string">"enable.idempotence"</span>, <span class="string">"true"</span>);   <span class="comment">// exactly-once producer</span>
+props.put(<span class="string">"retries"</span>, Integer.MAX_VALUE);   <span class="comment">// retry forever</span>
+props.put(<span class="string">"max.in.flight.requests.per.connection"</span>, <span class="string">"5"</span>); <span class="comment">// ordering</span>
+
+<span class="comment">// Topic design</span>
+<span class="comment">// url.created   — partition key = short_code (ordering per URL)</span>
+<span class="comment">// url.clicked   — partition key = short_code (all clicks ordered per URL)</span>
+<span class="comment">// url.expired   — partition key = short_code</span>
+<span class="comment">// url.clicked.dlq — dead letter queue for failed consumers</span>
+
+<span class="comment">// Consumer groups — each independently consumes the same events</span>
+<span class="comment">// analytics-consumer:  url.clicked → aggregates → ClickHouse</span>
+<span class="comment">// cassandra-updater:   url.created → writes to Cassandra read store</span>
+<span class="comment">// expiry-processor:    url.expired → marks inactive in PostgreSQL</span>
+<span class="comment">// ml-pipeline:         url.clicked → trains recommendation model</span>
+  </pre>
+
+  <h3 class="section-title">MirrorMaker 2 — Cross-Region Replication</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">What</div>
+      <p>Kafka's built-in cross-cluster replication tool. Mirrors topics from source cluster (US-East) to target clusters (EU, Asia). Both analytics and DR use this.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wh">Why it enables DR</div>
+      <p>If US-East Kafka cluster dies, EU Kafka cluster has a mirror of every event up to the moment of failure. When US-East recovers, it can replay from the EU mirror. This bounds RPO to the MirrorMaker replication lag — typically under 1 second.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label dr">Limitation</div>
+      <p>Offset translation: the same message has different offsets in source and mirror clusters. MirrorMaker 2 provides offset translation APIs, but consumers must use them correctly when switching clusters during failover.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label ad">Alternative: Confluent Replicator</div>
+      <p>Confluent's commercial cross-cluster replication. More features, better monitoring, easier offset management. Worth considering for production if budget allows.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ARCHITECTURE -->
+<div class="chapter" id="ch-architecture">
+  <h2 class="chapter-title">Full Architecture</h2>
+  <p>How all components connect. Three regions, two paths (read and write), one global DNS layer, and a durable event backbone.</p>
+
+  <h3 class="section-title">Component Overview</h3>
+  <div class="tbl-wrap">
+    <table>
+      <tr><th>Component</th><th>Technology</th><th>Purpose</th><th>Failure behaviour</th></tr>
+      <tr><td>GeoDNS</td><td>Route53 / GSLB</td><td>Route users to nearest healthy region</td><td>Remove unhealthy region in 30-60s</td></tr>
+      <tr><td>API Gateway</td><td>Kong / Envoy / AWS APIGW</td><td>Rate limiting, auth, routing, SSL termination</td><td>Redundant instances; LB in front</td></tr>
+      <tr><td>Identity Provider</td><td>Keycloak / Auth0 / Cognito</td><td>JWT issuance and validation</td><td>Gateway caches public key; stateless validation</td></tr>
+      <tr><td>Write Service</td><td>Java Spring Boot</td><td>Pop pool, write PostgreSQL, publish Kafka</td><td>Stateless; restart in &lt; 10s</td></tr>
+      <tr><td>Read Service</td><td>Java Spring Boot + Caffeine</td><td>L1→L2→L3→Cassandra lookup, 302 redirect</td><td>Stateless; L1 continues without L2</td></tr>
+      <tr><td>URL Pool</td><td>PostgreSQL table</td><td>Pre-generated short codes</td><td>Circuit breaker → Snowflake fallback</td></tr>
+      <tr><td>PostgreSQL</td><td>RDS PostgreSQL / self-hosted</td><td>Source of truth for writes</td><td>Read replicas serve reads; primary auto-failover (RDS)</td></tr>
+      <tr><td>Redis Cluster</td><td>Redis 7+ Cluster mode</td><td>L2 cache, rate limiting, mutex</td><td>L1 absorbs 80% of reads; DB serves rest</td></tr>
+      <tr><td>Cassandra</td><td>Cassandra 4.x</td><td>Read-optimised URL store</td><td>RF=3; ONE consistency; 2 nodes can die</td></tr>
+      <tr><td>Kafka</td><td>Confluent / MSK / self-hosted</td><td>Event log for analytics and DR</td><td>RF=3; min.insync=2; MirrorMaker cross-region</td></tr>
+      <tr><td>ClickHouse</td><td>ClickHouse / BigQuery</td><td>Analytics queries and dashboard</td><td>Async; analytics delay acceptable</td></tr>
+      <tr><td>etcd</td><td>etcd 3.x</td><td>Leader election, distributed locks</td><td>Raft consensus; 3 nodes; 1 can die</td></tr>
+    </table>
+  </div>
+
+  <h3 class="section-title">API Design</h3>
+  <pre>
+<span class="comment">// Write API — create short URL</span>
+POST /api/v1/urls
+Authorization: Bearer {jwt}
+Content-Type: application/json
+{
+  "long_url": "https://example.com/very/long/path?query=value",
+  "custom_alias": "my-brand",     <span class="comment">// optional</span>
+  "expires_in": 86400             <span class="comment">// optional: seconds</span>
+}
+→ 201 Created
+{
+  "short_code": "abc123",
+  "short_url": "https://short.ly/abc123",
+  "long_url": "https://example.com/...",
+  "expires_at": "2026-05-25T00:00:00Z"
+}
+Headers: X-Write-Region: us-east, X-Write-Ts: 1747900000
+
+<span class="comment">// Read API — redirect</span>
+GET /abc123
+→ 302 Found
+Location: https://example.com/very/long/path?query=value
+X-Served-By: cache-l1         <span class="comment">// or cache-l2, cache-l3, db</span>
+
+<span class="comment">// Bulk API</span>
+POST /api/v1/urls/bulk
+[{"long_url": "...", "custom_alias": "..."}, ...]  <span class="comment">// max 1000</span>
+→ 202 Accepted  (async processing)
+{"batch_id": "batch-uuid-123"}
+
+GET /api/v1/urls/bulk/{batch_id}
+→ 200 OK  {"status": "completed", "results": [...]}
+  </pre>
+</div>
+
+<!-- WRITE FLOW -->
+<div class="chapter" id="ch-writeflow">
+  <h2 class="chapter-title">Write Path Deep Dive</h2>
+  <p>Every step a URL creation request takes, with the exact decision and failure mode at each step.</p>
+
+  <div class="flow">
+    <span class="flow-node">User</span><span class="flow-arr">→</span>
+    <span class="flow-node">GeoDNS</span><span class="flow-arr">→</span>
+    <span class="flow-node">API Gateway</span><span class="flow-arr">→</span>
+    <span class="flow-node">JWT Validation</span><span class="flow-arr">→</span>
+    <span class="flow-node">Rate Limiter</span><span class="flow-arr">→</span>
+    <span class="flow-node accent">Write Service</span><span class="flow-arr">→</span>
+    <span class="flow-node">URL Validator</span><span class="flow-arr">→</span>
+    <span class="flow-node accent">Pool Pop</span><span class="flow-arr">→</span>
+    <span class="flow-node">PostgreSQL</span><span class="flow-arr">→</span>
+    <span class="flow-node ok">Kafka Publish</span><span class="flow-arr">→</span>
+    <span class="flow-node ok">Response</span>
+  </div>
+
+  <div class="timeline">
+    <div class="tl-item">
+      <div class="tl-title">Step 1: GeoDNS Routes to Nearest Region</div>
+      <div class="tl-desc">Based on client IP geolocation. Tokyo user → Asia-Pacific region. No code change. Purely infrastructure. Latency: &lt; 1ms (DNS is cached).</div>
+    </div>
+    <div class="tl-item">
+      <div class="tl-title">Step 2: API Gateway — Rate Limiting + Auth</div>
+      <div class="tl-desc">Token bucket per user_id in Redis. JWT verified using cached public key (RS256) — no call to Auth service. If JWT invalid → 401. If rate limit exceeded → 429 with Retry-After header. Latency: 1-3ms.</div>
+    </div>
+    <div class="tl-item">
+      <div class="tl-title">Step 3: URL Validation</div>
+      <div class="tl-desc">Validate long_url format (regex). Check against Safe Browsing API (async, cached 1h). Block internal IP ranges (SSRF prevention: 10.0.0.0/8, 172.16.0.0/12, 127.0.0.0/8). Length check ≤ 2048 chars. Latency: &lt; 5ms (cached blocklist).</div>
+    </div>
+    <div class="tl-item ok">
+      <div class="tl-title">Step 4: Pool Pop (O(1), SKIP LOCKED)</div>
+      <div class="tl-desc">SELECT short_code FROM url_pool WHERE taken=false AND region='us-east' LIMIT 1 FOR UPDATE SKIP LOCKED. If pool &lt; 20%: emit async refill event. If pool empty: circuit breaker trips → generate Snowflake ID. Latency: 2-5ms.</div>
+    </div>
+    <div class="tl-item ok">
+      <div class="tl-title">Step 5: Write to PostgreSQL</div>
+      <div class="tl-desc">INSERT into url_mappings with short_code, long_url, user_id, metadata. UNIQUE constraint catches custom alias conflicts → 409 Conflict. Consistency: LOCAL_QUORUM (if using Cassandra directly for writes, else PostgreSQL primary). Latency: 5-10ms.</div>
+    </div>
+    <div class="tl-item ok">
+      <div class="tl-title">Step 6: Publish to Kafka</div>
+      <div class="tl-desc">Publish url.created event with acks=all, min.insync.replicas=2, enable.idempotence=true. Event contains: short_code, long_url, user_id, timestamp, region. Kafka consumers update Cassandra, analytics. Latency: 1-3ms (async, non-blocking to user).</div>
+    </div>
+    <div class="tl-item">
+      <div class="tl-title">Step 7: Return Response</div>
+      <div class="tl-desc">Return 201 Created with short_url, short_code, expires_at. Include X-Write-Region and X-Write-Ts headers for read-your-own-writes session affinity. Total write latency: ~15-25ms from user perspective.</div>
+    </div>
+  </div>
+
+  <div class="box box-warn">
+    <p>⚡ <strong>Kafka publish is async but critical:</strong> We publish to Kafka BEFORE returning the response (it's fast — &lt; 3ms with acks=all). This ensures the event is durably stored before we tell the user "success." If Kafka is down, do we fail the write? Design decision: for URL shortener, yes — Kafka durability is core to our DR story. The URL was created in PostgreSQL; Kafka failure means Cassandra won't be updated. Acceptable trade-off: brief Kafka downtime causes read-your-own-writes failures but not data loss.</p>
+  </div>
+</div>
+
+<!-- READ FLOW -->
+<div class="chapter" id="ch-readflow">
+  <h2 class="chapter-title">Read Path Deep Dive</h2>
+  <p>Every step a click takes. This path must be under 50ms for p99. The entire caching architecture exists to make this fast.</p>
+
+  <div class="flow">
+    <span class="flow-node">User clicks</span><span class="flow-arr">→</span>
+    <span class="flow-node">GeoDNS</span><span class="flow-arr">→</span>
+    <span class="flow-node accent">CDN Edge (L3)</span><span class="flow-arr">→ miss →</span>
+    <span class="flow-node accent">Read Service</span><span class="flow-arr">→</span>
+    <span class="flow-node ok">L1 Caffeine</span><span class="flow-arr">→ miss →</span>
+    <span class="flow-node ok">L2 Redis</span><span class="flow-arr">→ miss →</span>
+    <span class="flow-node warn">Cassandra</span><span class="flow-arr">→</span>
+    <span class="flow-node ok">302 Redirect</span>
+  </div>
+
+  <div class="timeline">
+    <div class="tl-item ok">
+      <div class="tl-title">L3 CDN Hit — ~5ms, 1.5% of traffic</div>
+      <div class="tl-desc">CDN edge server serves cached 302 redirect directly. No backend involved. Fastest possible path. CDN caches the HTTP response (302 + Location header), not just data. TTL: 1 hour for most URLs, shorter for custom/business URLs.</div>
+    </div>
+    <div class="tl-item ok">
+      <div class="tl-title">L1 Caffeine Hit — ~0.1ms, 80% of remaining</div>
+      <div class="tl-desc">In-process JVM cache. Zero network call. Literally a HashMap lookup with LFU bookkeeping. The top 10,000 most-accessed URLs stay here permanently (LFU prevents eviction). Viral URLs never leave L1.</div>
+    </div>
+    <div class="tl-item ok">
+      <div class="tl-title">L2 Redis Hit — ~1-3ms, 18% of remaining</div>
+      <div class="tl-desc">Regional Redis cluster. Network call within datacenter (~0.5ms). LFU eviction keeps hot URLs. TTL 24h. On hit: also backfill L1 so next request is even faster. SETNX mutex protects against thundering herd.</div>
+    </div>
+    <div class="tl-item warn">
+      <div class="tl-title">Cassandra Read — ~5-20ms, 0.5% of traffic</div>
+      <div class="tl-desc">Consistency level: ONE (fastest, stale OK). If null returned AND we detect user just created this URL (X-Write-Ts header within 5s): retry against PostgreSQL primary (read-your-own-writes fix). On hit: populate L2 Redis and L1 Caffeine. LeveledCompactionStrategy minimises read amplification.</div>
+    </div>
+    <div class="tl-item danger">
+      <div class="tl-title">Not Found — 404 or 410</div>
+      <div class="tl-desc">short_code not in system → 404 Not Found. short_code exists but is_active=false or expired → 410 Gone (semantically different — tells browser this is permanent). Cache negative result with short TTL (60s) to prevent penetration.</div>
+    </div>
+  </div>
+
+  <pre>
+<span class="comment">// Read service — full lookup chain</span>
+<span class="keyword">public</span> String resolveLongUrl(String shortCode, String writeRegion, Long writeTs) {
+    <span class="comment">// L1: In-process cache</span>
+    String url = l1Cache.getIfPresent(shortCode);
+    <span class="keyword">if</span> (url != <span class="keyword">null</span>) <span class="keyword">return</span> url;
+
+    <span class="comment">// L2: Redis</span>
+    url = redis.get(shortCode);
+    <span class="keyword">if</span> (url != <span class="keyword">null</span>) { l1Cache.put(shortCode, url); <span class="keyword">return</span> url; }
+
+    <span class="comment">// L3: CDN handled at infrastructure level, not here</span>
+
+    <span class="comment">// DB: Cassandra with ONE consistency</span>
+    url = cassandra.get(shortCode, ConsistencyLevel.ONE);
+
+    <span class="keyword">if</span> (url == <span class="keyword">null</span>) {
+        <span class="comment">// Check read-your-own-writes: did this user just create it?</span>
+        <span class="keyword">if</span> (writeRegion != <span class="keyword">null</span> &amp;&amp; isRecent(writeTs)) {
+            url = postgresql.get(shortCode);  <span class="comment">// fallback to source of truth</span>
+        }
+    }
+
+    <span class="keyword">if</span> (url != <span class="keyword">null</span>) {
+        redis.setex(shortCode, <span class="num">86400</span>, url);
+        l1Cache.put(shortCode, url);
+        <span class="keyword">return</span> url;
+    }
+    <span class="keyword">return null</span>; <span class="comment">// → 404</span>
+}
+  </pre>
+</div>
+
+<!-- FAILOVER -->
+<div class="chapter" id="ch-failover">
+  <h2 class="chapter-title">Failover & Disaster Recovery</h2>
+  <p>The section that separates Senior from Staff. Designing the happy path is Senior. Designing how the system survives at 3 AM when a datacenter dies is Staff.</p>
+
+  <div class="box box-gold">
+    <p>🏆 <strong>Key mindset shift:</strong> Don't design for availability. Design for <em>controlled degradation</em>. The question is never "will it fail?" — it will. The question is "when it fails, does it fail gracefully or catastrophically?"</p>
+  </div>
+
+  <h3 class="section-title">RTO & RPO — The Two DR Metrics</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">RPO (Recovery Point Objective)</div>
+      <p>Maximum amount of data loss acceptable. "How far back in time can we afford to roll back?" Our target: RPO ≤ 1 second, bounded by Kafka replication lag. Without Kafka: RPO = undefined (could be minutes of lost writes).</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wh">RTO (Recovery Time Objective)</div>
+      <p>Maximum acceptable downtime. "How fast must we recover?" Our target: RTO ≤ 60 seconds for automatic failover (GeoDNS TTL + health check time). Full recovery (US-East back online): 30-60 minutes for safe canary ramp.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">How Kafka enables bounded RPO</div>
+      <p>Every write event is published to Kafka BEFORE we return success to the user (acks=all). MirrorMaker 2 replicates events to EU and Asia. When US-East recovers, it replays Kafka from last committed offset. RPO = Kafka replication lag at time of failure (typically &lt; 1 second).</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label dr">Without Kafka — the problem</div>
+      <p>PostgreSQL async replication to EU might have 500ms lag. US-East dies. Last 500ms of writes are gone. No log to replay. Unrecoverable. This is why Kafka is not just analytics infrastructure — it is your DR backbone.</p>
+    </div>
+  </div>
+
+  <h3 class="section-title">GeoDNS Failover — Exact Mechanism</h3>
+  <pre>
+<span class="comment">// Route53 health check configuration</span>
+HealthCheckConfig:
+  Type: HTTPS
+  ResourcePath: /health
+  FailureThreshold: 3        <span class="comment">// 3 consecutive failures before marking unhealthy</span>
+  RequestInterval: 10        <span class="comment">// check every 10 seconds</span>
+  <span class="comment">// → declares unhealthy after 3 × 10 = 30 seconds</span>
+
+DNS TTL: 60 seconds          <span class="comment">// clients respect this TTL</span>
+<span class="comment">// Total failover time: 30s (health check) + 60s (TTL propagation) = ~90s</span>
+
+<span class="comment">// Anycast alternative (faster failover):</span>
+<span class="comment">// Same IP announced from all regions via BGP</span>
+<span class="comment">// BGP withdrawal takes ~30s to propagate</span>
+<span class="comment">// No DNS TTL dependency — faster than GeoDNS</span>
+<span class="comment">// Used by Cloudflare, Fastly</span>
+  </pre>
+
+  <h3 class="section-title">Leader Election — Preventing Split Brain</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">Split brain — the catastrophe</div>
+      <p>US-East dies. EU detects this and promotes itself to write primary. US-East recovers (maybe it was a network blip). Now BOTH think they are primary. Both accept writes. Data diverges. You cannot automatically merge divergent writes. This is the worst failure mode in distributed systems.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">Prevention — etcd lease</div>
+      <p>Write service holds a lease in etcd with 30s TTL. Must renew every 10s. If US-East dies, lease expires after 30s. EU watches for lease expiry, races to acquire it. Only one region can hold the lease. The lease IS the primary writer token.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">Fencing token — zombie prevention</div>
+      <p>Every write includes the etcd lease version (a monotonically increasing number). Storage layer (PostgreSQL, Cassandra) rejects writes with a version number lower than the highest seen. US-East comes back zombie, tries to write with old version → rejected → cannot corrupt data.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wh">Why etcd and not ZooKeeper?</div>
+      <p>etcd uses Raft consensus (simpler, better understood). ZooKeeper uses ZAB protocol. Both work. etcd is lighter, has a cleaner API, and is the Kubernetes default — most cloud infrastructure teams prefer it now. ZooKeeper has more history and battle-testing. Either is valid in an interview.</p>
+    </div>
+  </div>
+
+  <pre>
+<span class="comment">// Leader election with etcd — simplified</span>
+<span class="keyword">while</span> (<span class="keyword">true</span>) {
+    <span class="comment">// Try to acquire write primary role</span>
+    LeaseGrantResponse lease = etcd.leaseClient().grant(<span class="num">30</span>).get(); <span class="comment">// 30s TTL</span>
+    PutResponse put = etcd.kvClient().put(
+        ByteString.of(<span class="string">"/primary-writer"</span>),
+        ByteString.of(<span class="string">"us-east"</span>),
+        PutOption.newBuilder().withLeaseId(lease.getID()).build()
+    ).get();
+
+    <span class="keyword">if</span> (put.getPrevKv() == <span class="keyword">null</span>) {
+        <span class="comment">// We got it! No previous value → we are primary</span>
+        startHeartbeat(lease.getID()); <span class="comment">// renew every 10s</span>
+        <span class="keyword">break</span>;
+    } <span class="keyword">else</span> {
+        <span class="comment">// Someone else is primary — watch for key deletion</span>
+        watchForExpiry(<span class="string">"/primary-writer"</span>);
+    }
+}
+
+<span class="comment">// Fencing token — every write includes lease version</span>
+<span class="comment">// Storage layer: if write.version &lt; max_seen_version → REJECT</span>
+<span class="comment">// This kills zombie primaries that come back after being presumed dead</span>
+  </pre>
+
+  <h3 class="section-title">US-East Dies — Full Runbook</h3>
+  <div class="timeline">
+    <div class="tl-item danger">
+      <div class="tl-title">t=0: US-East dies completely</div>
+      <div class="tl-desc">Network partition or datacenter failure. All health checks start failing. Kafka producers in US-East stop publishing. Last Kafka offset is recorded by MirrorMaker 2 consumers in EU and Asia.</div>
+    </div>
+    <div class="tl-item warn">
+      <div class="tl-title">t=30s: GeoDNS removes US-East</div>
+      <div class="tl-desc">Route53 health check declares US-East unhealthy after 3 consecutive failures. DNS records updated to remove US-East endpoints. New DNS responses point only to EU and Asia.</div>
+    </div>
+    <div class="tl-item warn">
+      <div class="tl-title">t=60-90s: Traffic fully shifted</div>
+      <div class="tl-desc">DNS TTL expires. All new client connections go to EU or Asia. EU and Asia Cassandra still serves reads (AP, RF=3). etcd lease for /primary-writer expires. EU races to acquire it. EU becomes write primary.</div>
+    </div>
+    <div class="tl-item ok">
+      <div class="tl-title">t=90s: System operational again</div>
+      <div class="tl-desc">EU accepts writes as primary. New URL pools generated with EU prefix (2xxxx). Kafka MirrorMaker 2 already replicating EU events. System degraded (higher latency for non-EU users) but operational.</div>
+    </div>
+    <div class="tl-item ok">
+      <div class="tl-title">t=30-60min: US-East recovery</div>
+      <div class="tl-desc">1) Start in MAINTENANCE mode (no traffic). 2) Replay Kafka events from last committed offset. 3) Verify Cassandra row counts match EU. 4) Verify replication lag = 0. 5) Re-enable with 1% canary traffic. 6) Monitor error rate and p99. 7) Promote 1%→5%→25%→100%.</div>
+    </div>
+  </div>
+
+  <div class="box box-warn">
+    <p>⚡ <strong>Canary promotion must be automated with SLO gates:</strong> Error rate &lt; 0.01% AND p99 latency within 20% of baseline AND Kafka replication lag = 0ms. These three conditions must ALL be true before auto-promoting to the next tier. Human approval required for the final 100% promotion. This prevents re-introducing a broken node at full blast.</p>
+  </div>
+</div>
+
+<!-- SECURITY -->
+<div class="chapter" id="ch-security">
+  <h2 class="chapter-title">Security</h2>
+  <p>Security is often glossed over in system design interviews. Knowing it in detail signals production experience.</p>
+
+  <h3 class="section-title">Authentication — JWT & OAuth2</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">JWT — What</div>
+      <p>JSON Web Token. Three Base64-encoded parts: Header (algorithm), Payload (claims: userId, email, exp, iat), Signature (HMAC or RSA). The signature proves the token was issued by the IdP and hasn't been tampered with.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wh">Why stateless</div>
+      <p>API Gateway validates JWT by verifying the signature using the IdP's public key (RS256 = RSA). No call to the Auth service per request. The public key is cached at the gateway. Massive throughput: validation is a CPU operation (&lt; 1ms), not a network call.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">RS256 vs HS256</div>
+      <p>HS256 uses a shared secret — any party with the secret can forge tokens. RS256 uses asymmetric keys — IdP signs with private key, everyone else verifies with public key. Only the IdP can issue tokens. RS256 is correct for multi-service architectures.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label dr">Token revocation problem</div>
+      <p>JWTs are stateless — you cannot "un-issue" one. If a user is banned, their JWT is still valid until expiry. Solutions: short expiry (15 min) + refresh tokens, or maintain a revocation list (sacrifices statelessness), or use opaque tokens with introspection (back to stateful).</p>
+    </div>
+  </div>
+
+  <h3 class="section-title">Rate Limiting — Token Bucket Deep Dive</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">What</div>
+      <p>Limits requests per user/IP per time window. Prevents abuse, DoS, and resource exhaustion. Different limits per tier (free vs pro vs enterprise).</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wh">Token Bucket vs Leaky Bucket</div>
+      <p><strong>Token bucket:</strong> bucket fills at constant rate. Each request consumes a token. Allows burst (up to bucket capacity). <strong>Leaky bucket:</strong> requests processed at fixed rate regardless of when they arrive. No burst allowed. Token bucket is more user-friendly.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">Sliding window log</div>
+      <p>Exact algorithm: store timestamp of every request in a sorted set (Redis ZADD). On each request: remove entries older than 1 minute (ZREMRANGEBYSCORE), count remaining (ZCARD). If count ≥ limit → reject. Exact but high memory: O(requests) per user.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label dr">Fixed window problem</div>
+      <p>If limit is 100/minute and window resets at :00, a user can send 100 at :59 and 100 at :01 — 200 requests in 2 seconds. The boundary allows 2× the limit. Sliding window solves this.</p>
+    </div>
+  </div>
+
+  <h3 class="section-title">301 vs 302 Redirect — Full Analysis</h3>
+  <div class="vs">
+    <div class="vs-item good">
+      <div class="vs-title">302 Found — Our Choice</div>
+      <ul>
+        <li>Browser always calls our server on every click</li>
+        <li>We capture every click for analytics</li>
+        <li>We can update or expire the URL at any time</li>
+        <li>Rate limiting works on every request</li>
+        <li>We detect malicious usage patterns</li>
+      </ul>
+    </div>
+    <div class="vs-item bad">
+      <div class="vs-title">301 Moved Permanently — Wrong Choice</div>
+      <ul>
+        <li>Browser caches redirect permanently</li>
+        <li>Subsequent clicks never reach our server</li>
+        <li>Analytics broken — we see each URL clicked once</li>
+        <li>Cannot update long_url after creation</li>
+        <li>Cannot expire/deactivate URLs for cached clients</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="box box-info">
+    <p><strong>307 vs 302:</strong> 302 may convert POST to GET when following redirect. 307 preserves the HTTP method. For URL shortener, users are redirecting from a GET click, so 302 and 307 behave identically. Know the difference for completeness.</p>
+  </div>
+
+  <h3 class="section-title">SSRF Prevention</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">What is SSRF</div>
+      <p>Server-Side Request Forgery: attacker creates a short URL pointing to an internal service (e.g., <code>http://169.254.169.254/metadata</code> — AWS instance metadata). When the server "validates" the URL by fetching it, it inadvertently exposes internal infrastructure.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">Prevention</div>
+      <p>Before storing a URL: resolve the hostname to IP. Check the IP against blocked ranges. Block: <code>10.0.0.0/8</code>, <code>172.16.0.0/12</code>, <code>192.168.0.0/16</code>, <code>169.254.0.0/16</code> (metadata), <code>127.0.0.0/8</code> (localhost). Also: allowlist schemes (https only, block file://, ftp://).</p>
+    </div>
+  </div>
+</div>
+
+<!-- OBSERVABILITY -->
+<div class="chapter" id="ch-observability">
+  <h2 class="chapter-title">Observability & SLOs</h2>
+  <p>"How do you prove the system is working correctly in production?" This is the final question that separates implementers from owners.</p>
+
+  <h3 class="section-title">SLO / SLA / SLI — Exact Definitions</h3>
+  <div class="fivew">
+    <div class="fivew-item">
+      <div class="fivew-label w">SLI — What you measure</div>
+      <p>Service Level Indicator. A specific metric: redirect success rate (%), p99 redirect latency (ms), URL creation success rate (%). Must be objective and measurable.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wh">SLO — What you promise yourself</div>
+      <p>Service Level Objective. Internal target derived from SLIs: redirect success rate ≥ 99.9%, p99 redirect latency ≤ 50ms. No contractual obligation. Used to guide engineering decisions.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label hw">SLA — What you promise customers</div>
+      <p>Service Level Agreement. Contractual promise: usually SLO minus a buffer (99.5% availability). Breaching SLA triggers compensation (credits, refunds). Never set SLA = SLO — you'll be paying credits constantly.</p>
+    </div>
+    <div class="fivew-item">
+      <div class="fivew-label wn">Error Budget</div>
+      <p>99.9% SLO = 0.1% allowed errors. Monthly: 0.1% × 30 × 24 × 60 = 43.2 minutes of allowed downtime. Error budget burn rate: if burning at 10× normal rate → page oncall before budget runs out. This is Google SRE's core concept.</p>
+    </div>
+  </div>
+
+  <h3 class="section-title">Synthetic Monitoring — Proving Correctness</h3>
+  <pre>
+<span class="comment">// Synthetic test — runs every 60 seconds from each region</span>
+<span class="keyword">void</span> syntheticTest() {
+    String unique = <span class="string">"https://test-target.com/"</span> + UUID.randomUUID();
+
+    <span class="comment">// Step 1: Create short URL</span>
+    Response create = POST(<span class="string">"/api/v1/urls"</span>, {<span class="string">"long_url"</span>: unique});
+    assert(create.status == <span class="num">201</span>);
+    String shortCode = create.body.short_code;
+
+    <span class="comment">// Step 2: Resolve short URL (no redirect-follow)</span>
+    Response redirect = GET(<span class="string">"/"</span> + shortCode, followRedirects=<span class="keyword">false</span>);
+    assert(redirect.status == <span class="num">302</span>);
+    assert(redirect.header(<span class="string">"Location"</span>).equals(unique));
+
+    <span class="comment">// Step 3: Assert total latency</span>
+    assert(totalMs &lt; <span class="num">200</span>);
+
+    <span class="comment">// Step 4: Record metrics</span>
+    metrics.record(<span class="string">"synthetic.latency"</span>, totalMs);
+    metrics.record(<span class="string">"synthetic.success"</span>, <span class="num">1</span>);
+}
+
+<span class="comment">// This catches:
+// - Cache misconfiguration (wrong URL returned)
+// - Replication lag breaking read-your-own-writes
+// - SSL certificate expiry
+// - DNS misconfiguration
+// - Database inconsistency (short_code exists but wrong long_url)</span>
+  </pre>
+
+  <h3 class="section-title">Predictive Monitoring — The Staff Signal</h3>
+  <pre>
+<span class="comment">// REACTIVE (Junior): Alert when pool = 0 → already broken</span>
+<span class="keyword">if</span> (poolRemaining == <span class="num">0</span>) alert(<span class="string">"Pool empty!"</span>); <span class="comment">// too late</span>
+
+<span class="comment">// PREDICTIVE (Staff): Alert when pool WILL hit 0 in N minutes</span>
+<span class="keyword">double</span> rate = metrics.rate(<span class="string">"pool.consumed"</span>, <span class="num">5</span>, MINUTES); <span class="comment">// per second</span>
+<span class="keyword">long</span>   remaining = getPoolRemaining();
+<span class="keyword">double</span> timeToEmpty = remaining / rate; <span class="comment">// seconds</span>
+
+<span class="keyword">if</span> (timeToEmpty &lt; <span class="num">600</span>)  alert(P2, <span class="string">"Pool empties in 10min"</span>);
+<span class="keyword">if</span> (timeToEmpty &lt; <span class="num">120</span>)  alert(P0, <span class="string">"Pool empties in 2min"</span>);
+<span class="keyword">if</span> (timeToEmpty &lt; <span class="num">30</span>)   circuitBreaker.trip(); <span class="comment">// auto-failover</span>
+
+<span class="comment">// PromQL equivalent:</span>
+<span class="comment">// url_pool_remaining / rate(url_pool_consumed_total[5m]) &lt; 600</span>
+<span class="comment">// → alert: "Pool depletes in less than 10 minutes"</span>
+  </pre>
+
+  <h3 class="section-title">Chaos Engineering</h3>
+  <div class="card">
+    <div class="card-title">Chaos Experiments to Run</div>
+    <div class="timeline">
+      <div class="tl-item ok">
+        <div class="tl-title">Kill one Cassandra node</div>
+        <div class="tl-desc">Expected: reads continue (RF=3, ONE). Load redistributes. No user impact. Verify: error rate unchanged, p99 within 10% of baseline.</div>
+      </div>
+      <div class="tl-item ok">
+        <div class="tl-title">Kill Redis in one region</div>
+        <div class="tl-desc">Expected: L1 Caffeine absorbs 80% of reads. Remaining fall to Cassandra. p99 increases from 10ms to 50ms. No errors. Verify: circuit breaker disables L2 path.</div>
+      </div>
+      <div class="tl-item warn">
+        <div class="tl-title">Kill pool refill job</div>
+        <div class="tl-desc">Expected: predictive alert fires at 10min. Circuit breaker trips at 2min. Snowflake fallback activates. Writes continue at slightly higher latency. Verify: no write failures.</div>
+      </div>
+      <div class="tl-item danger">
+        <div class="tl-title">Network partition — US-East isolated</div>
+        <div class="tl-desc">Expected: GeoDNS removes US-East in 30-90s. EU becomes write primary via etcd. All traffic served. Verify: RTO ≤ 90s, data loss = 0 (Kafka replay covers gap).</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- CROSS QUESTIONS -->
+<div class="chapter" id="ch-crossq">
+  <h2 class="chapter-title">Cross Questions — Interview Traps</h2>
+  <p>Every question an interviewer has ever asked about URL shortener design, with the exact answer that signals senior/staff level thinking.</p>
+
+  <h3 class="section-title">Category 1 — "Why not just use X?"</h3>
+
+  <div class="iq"><div class="iq-q" onclick="toggleIQ(this)"><span class="iq-q-icon">Q</span><span class="iq-q-text">"Why not just use one database for everything?"</span></div>
+  <div class="iq-a">Read and write access patterns are fundamentally different. <strong>Writes:</strong> by user_id (list my URLs), complex filters, ACID transactions, UNIQUE constraints. <strong>Reads:</strong> by short_code only, ultra-low latency, eventual consistency OK. Optimising one schema for both means compromising both. CQRS lets each store be perfect for its use case. Additionally, read traffic is 100× write traffic — we need to scale them independently. A single DB would require enormous resources to serve 11,500 r/s while also handling writes and complex queries.</div></div>
+
+  <div class="iq"><div class="iq-q" onclick="toggleIQ(this)"><span class="iq-q-icon">Q</span><span class="iq-q-text">"Why Cassandra and not just use Redis for reads?"</span></div>
+  <div class="iq-a">Redis is memory-only — 9TB in Redis would require enormous, expensive memory clusters. Cassandra stores on SSD with memory for hot data, giving disk-backed persistence at a fraction of the cost. Redis IS used — as L2 cache in front of Cassandra. The combination is optimal: Redis for the hottest data (sub-millisecond, ~18% of requests), Cassandra for everything else (single-digit milliseconds, ~0.5% of requests). You cannot replace a database with a cache — you always need the backing store.</div></div>
+
+  <div class="iq"><div class="iq-q" onclick="toggleIQ(this)"><span class="iq-q-icon">Q</span><span class="iq-q-text">"Why Kafka and not write directly to ClickHouse for analytics?"</span></div>
+  <div class="iq-a">Three reasons. <strong>Decoupling:</strong> if ClickHouse is slow or down, it blocks URL creation. With Kafka, analytics failure never touches the write path. <strong>Fan-out:</strong> multiple consumers (analytics, Cassandra updater, ML pipeline) independently read the same events without the producer knowing about them. Adding a new consumer requires no producer changes. <strong>Replay:</strong> Kafka retains events for disaster recovery. Direct ClickHouse writes give you none of these. The analytics data is a bonus — the real reason is Kafka's role as a durable event log for DR.</div></div>
+
+  <div class="iq"><div class="iq-q" onclick="toggleIQ(this)"><span class="iq-q-icon">Q</span><span class="iq-q-text">"Why not use a global CDN for everything and skip internal caches?"</span></div>
+  <div class="iq-a">CDN has two fundamental limitations. <strong>Invalidation speed:</strong> purging a URL from all global edge nodes takes 1-5 minutes. If a URL is deleted or updated, users get wrong redirects globally for minutes. L1/L2 invalidation is near-instant. <strong>Write path:</strong> CDN only helps with reads. L1/L2 caches also support the read path within the datacenter, between the CDN and the database. CDN is L3 — it serves requests that never reach your infrastructure. L1 and L2 serve requests that do reach your infrastructure. They complement each other; CDN cannot replace L1/L2.</div></div>
+
+  <h3 class="section-title">Category 2 — "What happens when X fails?"</h3>
+
+  <div class="iq"><div class="iq-q" onclick="toggleIQ(this)"><span class="iq-q-icon">Q</span><span class="iq-q-text">"What if your pool refill job crashes silently and the pool hits zero?"</span></div>
+  <div class="iq-a">Three-layer defence: <strong>Predictive alert:</strong> time-to-empty metric alerts oncall at 10 minutes remaining — pool never hits zero if someone responds. <strong>Circuit breaker:</strong> at 2 minutes remaining, automatically trips and switches the entire write path to Snowflake ID generation. The service continues at slightly higher latency but zero failures. <strong>Kubernetes liveness probe:</strong> the refill job has a health endpoint. Kubernetes restarts it within 30s of failure. The pool is an optimisation — it is never the only option. Snowflake ID is always the fallback. This is the key insight: the pre-generated pool is a performance optimisation, not a hard dependency.</div></div>
+
+  <div class="iq"><div class="iq-q" onclick="toggleIQ(this)"><span class="iq-q-icon">Q</span><span class="iq-q-text">"What if two users try to create the same custom alias at the same time?"</span></div>
+  <div class="iq-a">This is a concurrent write problem. The UNIQUE constraint on short_code in PostgreSQL is a database-level serialisation point — only one transaction can succeed. The first INSERT commits. The second gets a unique constraint violation (error code 23505 in PostgreSQL). We catch this at the application layer and return HTTP 409 Conflict with a message: "This alias is already taken. Please choose a different one." No retry logic needed — we just inform the user. This is why UNIQUE constraints exist in relational databases: they enforce invariants atomically without application-level locking.</div></div>
+
+  <div class="iq"><div class="iq-q" onclick="toggleIQ(this)"><span class="iq-q-icon">Q</span><span class="iq-q-text">"What if Kafka goes down during a write?"</span></div>
+  <div class="iq-a">Design decision: is Kafka in the synchronous write path? For analytics: no — URL creation succeeds, the click event is queued locally and retried when Kafka recovers. For Cassandra updates: if we need Cassandra to be updated synchronously, we need to decide our failure mode. Option A: fail the write (user retries, no data inconsistency, but write fails). Option B: succeed the write, accept that Cassandra won't be updated until Kafka recovers (read-your-own-writes fails temporarily). For URL shortener, Option B is acceptable: URL exists in PostgreSQL (source of truth), Cassandra catches up when Kafka recovers. Users see 404 on their own URL for a short window — minor UX issue. We choose availability over consistency here, consistent with our AP stance.</div></div>
+
+  <h3 class="section-title">Category 3 — "How would you change the design if...?"</h3>
+
+  <div class="iq"><div class="iq-q" onclick="toggleIQ(this)"><span class="iq-q-icon">Q</span><span class="iq-q-text">"What if URLs need to expire after 24 hours?"</span></div>
+  <div class="iq-a">Multiple layers: <strong>Cassandra:</strong> native TTL — <code>INSERT INTO url_mappings (...) USING TTL 86400</code>. Cassandra automatically deletes the row after 24h. <strong>PostgreSQL:</strong> background job — <code>UPDATE url_mappings SET is_active=false WHERE expires_at &lt; NOW()</code>, runs every 5 minutes. Publish url.expired events to Kafka. <strong>Cache:</strong> set cache TTL = min(24h, time remaining until expiry). Calculate at cache-write time. <strong>CDN:</strong> CDN invalidation API call when URL expires. Set Cache-Control max-age to remaining TTL. <strong>On redirect:</strong> check is_active and expires_at before returning 302. Return 410 Gone (not 404) — 410 means "permanently removed" which tells search engines and browsers to remove this from their indexes.</div></div>
+
+  <div class="iq"><div class="iq-q" onclick="toggleIQ(this)"><span class="iq-q-icon">Q</span><span class="iq-q-text">"What if we need to support 10× current scale — 1 billion reads/sec?"</span></div>
+  <div class="iq-a">The architecture doesn't fundamentally change — only the size of each tier. At 1B r/s: cache hit rate must be 99.99% — only 100K r/s to Cassandra. <strong>CDN:</strong> ensure 500+ PoPs globally (Cloudflare has 300+), route to nearest. More edge nodes. <strong>L1:</strong> increase Caffeine maximumSize to 500K entries per JVM. Add more JVM instances behind the load balancer. <strong>L2:</strong> Redis cluster with more shards. Move to Redis Enterprise for better cluster management. <strong>Cassandra:</strong> add more nodes — Cassandra scales linearly. More partitions, more VNodes. <strong>Write path:</strong> 115 writes/s × 10 = 1150 writes/s — still manageable on PostgreSQL primary. The beauty of this architecture is that each layer scales independently. This is why we separated concerns from the start.</div></div>
+
+  <div class="iq"><div class="iq-q" onclick="toggleIQ(this)"><span class="iq-q-icon">Q</span><span class="iq-q-text">"What if you need to support QR codes for every short URL?"</span></div>
+  <div class="iq-a">QR code generation is CPU-intensive but deterministic — same short URL always produces the same QR code. Options: <strong>On-demand generation:</strong> generate QR code when requested, cache aggressively. QR code = PNG/SVG of ~1-5KB. Cache key: qr:{shortCode}. L2 Redis, CDN, or S3. <strong>Pre-generation:</strong> generate QR at URL creation time, store in S3. API returns S3 URL. Simple but requires S3 storage (~5KB × 18B URLs = ~90TB). <strong>My choice:</strong> on-demand generation with CDN caching. QR code is computed once per short_code, cached at CDN forever (QR code never changes). S3 as fallback storage for rarely accessed codes. This adds a QR code generation service — stateless, horizontally scalable, sits behind the CDN.</div></div>
+</div>
+
+<!-- GLOSSARY -->
+<div class="chapter" id="ch-glossary">
+  <h2 class="chapter-title">Full Glossary — 80+ Terms</h2>
+  <p>Every term you need to know, with a one-liner definition and when to use it in an interview. Sorted by category.</p>
+
+  <h3 class="section-title">Concurrency & Locking</h3>
+  <div class="tbl-wrap"><table>
+    <tr><th>Term</th><th>One-Line Definition</th><th>Interview context</th></tr>
+    <tr><td><code>SKIP LOCKED</code></td><td>SQL hint: skip rows already locked by other transactions instead of waiting. Enables concurrent pool pops without deadlock.</td><td>URL pool pop mechanism</td></tr>
+    <tr><td><code>FOR UPDATE</code></td><td>Lock selected rows within transaction to prevent concurrent modification.</td><td>Pool pop + SKIP LOCKED</td></tr>
+    <tr><td>Optimistic locking</td><td>Assume no conflict; detect at commit using version column. Fast reads, retries on conflict.</td><td>High-read, low-write contention scenarios</td></tr>
+    <tr><td>Pessimistic locking</td><td>Lock resource immediately on access. Guaranteed no conflict but blocks others.</td><td>High-write contention scenarios</td></tr>
+    <tr><td>Deadlock</td><td>Two transactions each wait for a lock the other holds. Neither can proceed. DB detects and kills one.</td><td>Why SKIP LOCKED is better than FOR UPDATE alone</td></tr>
+    <tr><td>MVCC</td><td>Multi-Version Concurrency Control. Multiple versions of data exist simultaneously. Readers never block writers.</td><td>How PostgreSQL achieves high concurrency</td></tr>
+    <tr><td>CAS (Compare-and-Swap)</td><td>Atomic: "set value only if current value = expected." Foundation of lock-free data structures and etcd leader election.</td><td>Leader election mechanism</td></tr>
+    <tr><td>Idempotency</td><td>Operation can be applied multiple times with same result. Essential for retry logic.</td><td>Kafka producer, API design</td></tr>
+    <tr><td>Mutex</td><td>Mutual exclusion lock. Only one thread can hold it. Redis SETNX implements distributed mutex.</td><td>Thundering herd protection</td></tr>
+    <tr><td>Semaphore</td><td>Like a mutex but allows N threads simultaneously. Redis can implement with INCR/DECR.</td><td>Concurrency control, rate limiting</td></tr>
+  </table></div>
+
+  <h3 class="section-title">Caching</h3>
+  <div class="tbl-wrap"><table>
+    <tr><th>Term</th><th>One-Line Definition</th><th>Interview context</th></tr>
+    <tr><td><code>SETNX</code></td><td>Redis SET if Not eXists. Returns 1 if set, 0 if key already existed. Used for distributed mutex.</td><td>Thundering herd prevention</td></tr>
+    <tr><td>LRU</td><td>Least Recently Used. Evicts item not accessed for longest time. Recency-based.</td><td>Compare to LFU; Guava uses this</td></tr>
+    <tr><td>LFU</td><td>Least Frequently Used. Evicts item accessed fewest times. Frequency-based. Better for Zipf distributions.</td><td>Redis allkeys-lfu, Caffeine uses W-TinyLFU variant</td></tr>
+    <tr><td>ARC</td><td>Adaptive Replacement Cache. Balances LRU and LFU dynamically. Used in ZFS, some SSD controllers.</td><td>Mention as alternative to LRU/LFU</td></tr>
+    <tr><td>W-TinyLFU</td><td>Window Tiny LFU. Caffeine's algorithm. Count-Min Sketch estimates frequency. Near-optimal hit rate.</td><td>Why Caffeine beats Guava</td></tr>
+    <tr><td>Count-Min Sketch</td><td>Probabilistic frequency counter using multiple hash functions. O(1) space, approximate counts.</td><td>How W-TinyLFU estimates access frequency</td></tr>
+    <tr><td>Bloom filter</td><td>Probabilistic membership test. Zero false negatives, small false positive rate. O(1) space.</td><td>Cache penetration prevention</td></tr>
+    <tr><td>Thundering herd</td><td>Many concurrent cache misses on same key → mass DB requests → DB overwhelmed.</td><td>Problem; SETNX is the fix</td></tr>
+    <tr><td>Cache stampede</td><td>Same as thundering herd. Also called dogpile effect.</td><td>Know all three names</td></tr>
+    <tr><td>Cache penetration</td><td>Requests for nonexistent keys bypass cache every time. Fix: negative caching or Bloom filter.</td><td>Security + performance concern</td></tr>
+    <tr><td>Cache avalanche</td><td>Mass simultaneous TTL expiry → mass DB requests. Fix: TTL jitter.</td><td>Cold start scenario</td></tr>
+    <tr><td>Cache pollution</td><td>Low-frequency items evict high-frequency items. Fix: LFU eviction.</td><td>Scraper/bot traffic scenario</td></tr>
+    <tr><td>Write-through</td><td>Write to cache + DB synchronously. Strong consistency. Write latency penalty.</td><td>Compare cache invalidation strategies</td></tr>
+    <tr><td>Write-back</td><td>Write to cache only, async flush to DB. Fast writes, risk of data loss on cache failure.</td><td>High-write scenarios</td></tr>
+    <tr><td>Cache-aside</td><td>App manages cache: read cache → miss → DB → populate cache. Most common pattern.</td><td>Our URL shortener read pattern</td></tr>
+    <tr><td>TTL jitter</td><td>Random offset added to TTL to prevent simultaneous expiry: TTL = base + random(0, 20%).</td><td>Cache avalanche prevention</td></tr>
+  </table></div>
+
+  <h3 class="section-title">Distributed Systems</h3>
+  <div class="tbl-wrap"><table>
+    <tr><th>Term</th><th>One-Line Definition</th><th>Interview context</th></tr>
+    <tr><td>CAP theorem</td><td>During network Partition: choose Consistency or Availability. Cannot have both.</td><td>Justify AP choice for URL shortener</td></tr>
+    <tr><td>PACELC</td><td>Extends CAP: if Partition→A vs C; Else→Latency vs Consistency. More practical than CAP alone.</td><td>Staff-level consistency discussion</td></tr>
+    <tr><td>ACID</td><td>Atomicity, Consistency, Isolation, Durability. PostgreSQL guarantees. Strong but slow cross-region.</td><td>Why PostgreSQL for writes</td></tr>
+    <tr><td>BASE</td><td>Basically Available, Soft state, Eventually consistent. Cassandra's philosophy.</td><td>Why Cassandra for reads</td></tr>
+    <tr><td>Eventual consistency</td><td>All replicas converge to same value given time and no new updates.</td><td>URL redirect reads (ONE consistency)</td></tr>
+    <tr><td>Strong consistency</td><td>Every read returns the most recent write. Requires coordination = higher latency.</td><td>Write path requirement</td></tr>
+    <tr><td>Linearizability</td><td>Strictest consistency: operations appear instantaneous and sequential. Spanner provides this.</td><td>Alternative to eventual consistency (costly)</td></tr>
+    <tr><td>Read-your-own-writes</td><td>After writing, you always see your own write on subsequent reads. Violated by async replication.</td><td>Cross-region replication problem</td></tr>
+    <tr><td>Monotonic reads</td><td>Once you've seen data version N, you never see an older version N-1. Time travel prevention.</td><td>Consistency guarantee weaker than strong</td></tr>
+    <tr><td>Consistent hashing</td><td>Maps keys to nodes on a ring. Adding/removing a node moves minimal keys. Used by Cassandra, Redis Cluster.</td><td>How Cassandra distributes data</td></tr>
+    <tr><td>Virtual nodes (vnodes)</td><td>Each physical node owns multiple virtual positions on ring. Better load distribution.</td><td>Cassandra internals</td></tr>
+    <tr><td>Quorum</td><td>Majority (N/2 + 1) must agree. R + W > N = strong consistency. Key formula.</td><td>Cassandra consistency levels</td></tr>
+    <tr><td>Raft</td><td>Consensus algorithm for leader election and log replication. Used by etcd, CockroachDB. Simpler than Paxos.</td><td>etcd leader election</td></tr>
+    <tr><td>Paxos</td><td>Original distributed consensus algorithm. Basis for Raft and ZAB. Proven correct but complex.</td><td>Historical context for Raft/ZAB</td></tr>
+    <tr><td>ZAB</td><td>ZooKeeper Atomic Broadcast. ZooKeeper's consensus protocol. Similar to Raft.</td><td>ZooKeeper internals</td></tr>
+    <tr><td>Split brain</td><td>Two nodes both believe they are primary. Causes unrecoverable data divergence.</td><td>Why fencing tokens are necessary</td></tr>
+    <tr><td>Fencing token</td><td>Monotonically increasing token from lock service. Storage rejects writes with old tokens.</td><td>Split brain prevention mechanism</td></tr>
+    <tr><td>Two-phase commit (2PC)</td><td>Distributed transaction: prepare phase + commit phase. Blocking if coordinator fails. Avoid at scale.</td><td>Why we don't use it (ZooKeeper range approach)</td></tr>
+    <tr><td>Saga pattern</td><td>Distributed transaction via sequence of local transactions with compensating rollbacks.</td><td>Alternative to 2PC for microservices</td></tr>
+    <tr><td>WAL</td><td>Write-Ahead Log. All changes logged before applying. Enables replication, recovery, point-in-time restore.</td><td>PostgreSQL replication mechanism</td></tr>
+  </table></div>
+
+  <h3 class="section-title">Networking & Infrastructure</h3>
+  <div class="tbl-wrap"><table>
+    <tr><th>Term</th><th>One-Line Definition</th><th>Interview context</th></tr>
+    <tr><td>Anycast</td><td>Same IP announced from multiple locations. BGP routes to nearest. Used by CDNs.</td><td>Faster failover than GeoDNS (no TTL wait)</td></tr>
+    <tr><td>GeoDNS</td><td>DNS returns different IPs based on requester's geographic location.</td><td>Region routing for URL shortener</td></tr>
+    <tr><td>GSLB</td><td>Global Server Load Balancer. Routes globally based on health, latency, geography.</td><td>Enterprise alternative to Route53</td></tr>
+    <tr><td>BGP</td><td>Border Gateway Protocol. Internet routing protocol. BGP withdrawal = region removed from routing.</td><td>Anycast failover mechanism</td></tr>
+    <tr><td>PoP</td><td>Point of Presence. CDN edge node in a city. Cloudflare: 300+ PoPs globally.</td><td>CDN geography discussion</td></tr>
+    <tr><td>Circuit breaker</td><td>Stops calling failing service. CLOSED→OPEN→HALF-OPEN states. Prevents cascade failure.</td><td>Pool empty, Redis down, service failure</td></tr>
+    <tr><td>Bulkhead pattern</td><td>Isolate failures via separate thread pools per downstream service. One slow service doesn't starve others.</td><td>Microservice resilience</td></tr>
+    <tr><td>Sidecar proxy</td><td>Service mesh component (Envoy). Handles retries, circuit breaking, mTLS without app code changes.</td><td>Istio/Linkerd architecture</td></tr>
+    <tr><td>mTLS</td><td>Mutual TLS. Both client and server authenticate with certificates. Service-to-service security.</td><td>Internal service security</td></tr>
+    <tr><td>Backpressure</td><td>Slow consumer signals producer to slow down. Prevents memory overflow and cascade failure.</td><td>Kafka consumer lag management</td></tr>
+  </table></div>
+
+  <h3 class="section-title">Reliability & Performance</h3>
+  <div class="tbl-wrap"><table>
+    <tr><th>Term</th><th>One-Line Definition</th><th>Interview context</th></tr>
+    <tr><td>p99 latency</td><td>99th percentile: 99% of requests complete faster than this value. More meaningful than average.</td><td>SLO definition</td></tr>
+    <tr><td>p99.9 latency</td><td>99.9th percentile: the tail. Often 10-100× worse than p99. Where real user pain lives.</td><td>Staff-level latency discussion</td></tr>
+    <tr><td>Zipf distribution</td><td>Power-law: small number of items get vast majority of traffic. Top 20% URLs = 80% traffic.</td><td>Justifies LFU caching over LRU</td></tr>
+    <tr><td>SLI</td><td>Service Level Indicator. What you measure: success rate, p99 latency.</td><td>Foundation of SLO</td></tr>
+    <tr><td>SLO</td><td>Service Level Objective. Internal target: p99 ≤ 50ms, availability ≥ 99.9%.</td><td>Engineering goal, not contractual</td></tr>
+    <tr><td>SLA</td><td>Service Level Agreement. Contractual promise. Usually SLO minus buffer. Breach = credits.</td><td>Customer-facing guarantee</td></tr>
+    <tr><td>Error budget</td><td>Allowed failure quota from SLO: 99.9% = 43.2 min/month downtime allowed.</td><td>SRE decision framework</td></tr>
+    <tr><td>RPO</td><td>Recovery Point Objective. Max acceptable data loss. Our target: &lt; 1s (Kafka bounded).</td><td>DR planning</td></tr>
+    <tr><td>RTO</td><td>Recovery Time Objective. Max acceptable downtime. Our target: &lt; 60s (GeoDNS failover).</td><td>DR planning</td></tr>
+    <tr><td>MTTR</td><td>Mean Time To Recovery. Average time to restore service after failure.</td><td>DR metrics</td></tr>
+    <tr><td>Canary deployment</td><td>Route small % of traffic to new version. 1%→5%→25%→100%. Automated SLO-gated promotion.</td><td>Safe recovery and deployment</td></tr>
+    <tr><td>Blue-green deployment</td><td>Two identical environments. Instant traffic switch. Instant rollback.</td><td>Zero-downtime deployment</td></tr>
+    <tr><td>Feature flag</td><td>Toggle functionality without deployment. Enables gradual rollout, A/B testing, kill switches.</td><td>Progressive feature rollout</td></tr>
+    <tr><td>Chaos engineering</td><td>Intentionally inject failures in production to find weaknesses before real incidents do.</td><td>How to prove the system actually works</td></tr>
+    <tr><td>Birthday paradox</td><td>In a random sample of N items from M combinations, first collision expected at √M picks.</td><td>Why MD5 truncation fails for ID generation</td></tr>
+  </table></div>
+
+  <h3 class="section-title">Kafka Specific</h3>
+  <div class="tbl-wrap"><table>
+    <tr><th>Term</th><th>One-Line Definition</th><th>Interview context</th></tr>
+    <tr><td>acks=all</td><td>Producer waits for all in-sync replicas to acknowledge. Max durability.</td><td>DR — why data survives leader failure</td></tr>
+    <tr><td>min.insync.replicas</td><td>Minimum ISR count for produce to succeed. Set to 2 with RF=3 for safety floor.</td><td>Pair with acks=all</td></tr>
+    <tr><td>enable.idempotence</td><td>Producer assigns sequence numbers. Broker deduplicates retries. Exactly-once at producer level.</td><td>At-least-once vs exactly-once</td></tr>
+    <tr><td>Consumer group</td><td>Multiple consumers sharing partitions. Each partition consumed by exactly one member.</td><td>Parallel consumption, independent read progress</td></tr>
+    <tr><td>Consumer offset</td><td>Position of last read message. Committed to __consumer_offsets topic. Enables crash recovery.</td><td>Kafka replay for DR</td></tr>
+    <tr><td>Log compaction</td><td>Kafka retains only latest value per key. Enables event sourcing and efficient state rebuild.</td><td>URL state as a compacted log</td></tr>
+    <tr><td>DLQ</td><td>Dead Letter Queue. Failed messages after max retries sent here for inspection. Never block main consumer.</td><td>Consumer error handling</td></tr>
+    <tr><td>MirrorMaker 2</td><td>Kafka's cross-cluster replication. Mirrors topics between DCs. Enables DR and analytics sync.</td><td>Cross-region event replication</td></tr>
+    <tr><td>At-least-once delivery</td><td>Message delivered one or more times. Consumer must be idempotent.</td><td>Default Kafka guarantee</td></tr>
+    <tr><td>Exactly-once semantics</td><td>Message delivered exactly once. Requires idempotent producer + transactional consumer.</td><td>Critical for financial, dangerous for performance</td></tr>
+  </table></div>
+
+  <h3 class="section-title">Security</h3>
+  <div class="tbl-wrap"><table>
+    <tr><th>Term</th><th>One-Line Definition</th><th>Interview context</th></tr>
+    <tr><td>JWT</td><td>JSON Web Token. Stateless bearer token with signed claims. Verified by signature, no DB lookup.</td><td>Stateless authentication at scale</td></tr>
+    <tr><td>RS256</td><td>RSA signature with SHA-256. Asymmetric — only IdP can sign, anyone can verify with public key.</td><td>Multi-service JWT verification</td></tr>
+    <tr><td>HS256</td><td>HMAC signature with SHA-256. Symmetric shared secret — any holder can forge tokens. Avoid for public APIs.</td><td>Why RS256 is preferred</td></tr>
+    <tr><td>OAuth2</td><td>Authorization framework. Delegates access. Flows: Auth Code (web), Client Credentials (service-to-service).</td><td>API authentication for URL shortener</td></tr>
+    <tr><td>SSRF</td><td>Server-Side Request Forgery. Attacker tricks server into making requests to internal services.</td><td>URL validation requirement</td></tr>
+    <tr><td>Token bucket</td><td>Rate limiting: bucket fills at constant rate. Request consumes a token. Allows bursts.</td><td>API rate limiting implementation</td></tr>
+    <tr><td>Sliding window log</td><td>Exact rate limiting: store request timestamps, count within window. Memory-intensive but precise.</td><td>Compare rate limit algorithms</td></tr>
+    <tr><td>CORS</td><td>Cross-Origin Resource Sharing. Browser policy for cross-domain requests. Controlled via headers.</td><td>Web API security</td></tr>
+    <tr><td>301 vs 302</td><td>301=permanent (browser caches forever). 302=temporary (browser always calls server). Use 302 for analytics.</td><td>Redirect type choice and reasoning</td></tr>
+    <tr><td>410 Gone</td><td>HTTP status for permanently removed resource. Browser and search engines remove from index. Use for expired URLs.</td><td>URL expiry handling, more informative than 404</td></tr>
+  </table></div>
+</div>
+
+<!-- CHEATSHEET -->
+<div class="chapter" id="ch-cheatsheet">
+  <h2 class="chapter-title">1-Page Cheat Sheet</h2>
+  <p>Cover this the night before. If you can answer every item below without looking, you are ready.</p>
+
+  <div class="box box-gold">
+    <p>📋 <strong>Interview opening script:</strong> "Before I design anything, let me establish scale. 100M DAU, 10M writes/day = 115 writes/sec, 100:1 read ratio = 11,500 reads/sec, 5-year storage ~20TB. The system is heavily read-biased and intercontinental, and I'll choose availability over consistency because a stale redirect is acceptable but a 503 is not."</p>
+  </div>
+
+  <div class="num-grid">
+    <div class="num-pill"><span class="num-big">115 w/s</span><span class="num-label">Writes/sec</span><span class="num-why">10M÷86,400</span></div>
+    <div class="num-pill"><span class="num-big">11,500 r/s</span><span class="num-label">Reads/sec</span><span class="num-why">115×100</span></div>
+    <div class="num-pill"><span class="num-big">100:1</span><span class="num-label">Read:Write</span><span class="num-why">clicks>>creates</span></div>
+    <div class="num-pill"><span class="num-big">~20 TB</span><span class="num-label">Total storage</span><span class="num-why">RF×raw+index</span></div>
+    <div class="num-pill"><span class="num-big">&lt;70%</span><span class="num-label">Pool load factor</span><span class="num-why">refill at 20%</span></div>
+    <div class="num-pill"><span class="num-big">99.5%</span><span class="num-label">Cache hit rate</span><span class="num-why">L1+L2+L3</span></div>
+    <div class="num-pill"><span class="num-big">57 r/s</span><span class="num-label">DB reads</span><span class="num-why">11,500×0.005</span></div>
+    <div class="num-pill"><span class="num-big">~90s</span><span class="num-label">Failover time</span><span class="num-why">30s+60s TTL</span></div>
+  </div>
+
+  <h3 class="section-title">Components — One-Line Each</h3>
+  <div class="tbl-wrap"><table>
+    <tr><th>Component</th><th>Technology</th><th>Why this choice</th></tr>
+    <tr><td>ID Generation</td><td>Pool (SKIP LOCKED) + Snowflake fallback</td><td>O(1) write path, no collisions, circuit breaker protected</td></tr>
+    <tr><td>L1 Cache</td><td>Caffeine (W-TinyLFU)</td><td>In-process, zero network, best hit rate for Zipf distribution</td></tr>
+    <tr><td>L2 Cache</td><td>Redis Cluster (allkeys-lfu)</td><td>Shared across instances, LFU for viral URLs, SETNX mutex</td></tr>
+    <tr><td>L3 Cache</td><td>CDN (CloudFront/Fastly)</td><td>Eliminates intercontinental latency for hot URLs</td></tr>
+    <tr><td>Write DB</td><td>PostgreSQL (LOCAL_QUORUM)</td><td>ACID, UNIQUE constraint, WAL for replication</td></tr>
+    <tr><td>Read DB</td><td>Cassandra (ONE)</td><td>Linear scale, multi-region active-active, key-value optimised</td></tr>
+    <tr><td>Analytics</td><td>ClickHouse / BigQuery</td><td>Columnar, append-only, async from Kafka</td></tr>
+    <tr><td>Event log</td><td>Kafka (acks=all, RF=3)</td><td>DR replay + analytics fan-out + decoupling</td></tr>
+    <tr><td>Cross-region Kafka</td><td>MirrorMaker 2</td><td>DR: replay events after datacenter recovery</td></tr>
+    <tr><td>Leader election</td><td>etcd (Raft)</td><td>Split brain prevention, fencing token support</td></tr>
+    <tr><td>Traffic routing</td><td>GeoDNS (Route53) / Anycast</td><td>Route to nearest healthy region, 30-90s failover</td></tr>
+    <tr><td>Auth</td><td>JWT (RS256) + OAuth2</td><td>Stateless validation, no per-request Auth service call</td></tr>
+    <tr><td>Rate limiting</td><td>Token bucket (Redis)</td><td>Allows bursts, per-user, tier-aware</td></tr>
+    <tr><td>Redirect type</td><td>302 Found</td><td>Enables analytics, allows URL updates/expiry</td></tr>
+  </table></div>
+
+  <h3 class="section-title">The 8 Terms That Impress Interviewers Most</h3>
+  <div class="card">
+    <div class="card-title">Say these naturally — don't force them in</div>
+    <ol style="padding-left:1.25rem;margin-top:.5rem">
+      <li style="margin-bottom:.5rem;color:var(--muted);font-size:13px"><strong style="color:var(--accent)">W-TinyLFU</strong> — "Caffeine uses W-TinyLFU which maintains near-optimal hit rate via a Count-Min Sketch frequency estimator — far better than Guava's LRU for skewed access patterns."</li>
+      <li style="margin-bottom:.5rem;color:var(--muted);font-size:13px"><strong style="color:var(--accent)">SKIP LOCKED</strong> — "The pool pop uses FOR UPDATE SKIP LOCKED — multiple workers can pop concurrently without blocking each other, which is impossible with plain FOR UPDATE."</li>
+      <li style="margin-bottom:.5rem;color:var(--muted);font-size:13px"><strong style="color:var(--accent)">PACELC</strong> — "CAP only covers partition scenarios. PACELC is more useful: during partition we choose Availability; in normal operation we choose Latency over Consistency — ONE reads in Cassandra."</li>
+      <li style="margin-bottom:.5rem;color:var(--muted);font-size:13px"><strong style="color:var(--accent)">Fencing token</strong> — "To prevent split brain, every write includes the etcd lease version. Storage rejects writes with a lower version, killing zombie primaries."</li>
+      <li style="margin-bottom:.5rem;color:var(--muted);font-size:13px"><strong style="color:var(--accent)">LeveledCompactionStrategy</strong> — "For Cassandra reads I'd use LCS over the default STCS — it maintains sorted SSTables in levels, reducing read amplification for our 100:1 read-heavy workload."</li>
+      <li style="margin-bottom:.5rem;color:var(--muted);font-size:13px"><strong style="color:var(--accent)">Predictive depletion monitoring</strong> — "Rather than alerting when the pool hits zero — which is already broken — I'd alert when time-to-empty drops below 10 minutes based on the current consumption rate."</li>
+      <li style="margin-bottom:.5rem;color:var(--muted);font-size:13px"><strong style="color:var(--accent)">acks=all + min.insync.replicas</strong> — "Kafka producers use acks=all with min.insync.replicas=2. This bounds our RPO to the Kafka replication lag — typically under 1 second — enabling deterministic disaster recovery via replay."</li>
+      <li style="margin-bottom:.5rem;color:var(--muted);font-size:13px"><strong style="color:var(--accent)">410 Gone vs 404</strong> — "Expired URLs return 410 Gone, not 404. 410 is semantically permanent — it tells browsers and search engines to remove the URL from their index. 404 implies the resource might come back."</li>
+    </ol>
+  </div>
+
+  <div class="box box-ok">
+    <p>✅ <strong>You are ready when:</strong> You can narrate the entire system design — from requirements to components to failure modes to observability — in 45 minutes without notes, and correctly answer any follow-up on any component without hesitation. Use this cookbook to practice out loud, not just to read.</p>
+  </div>
+</div>
+
+</main>
+</div>
+
+<script>
+// Navigation
+function show(id) {
+  document.querySelectorAll('.chapter').forEach(c => c.classList.remove('active'));
+  document.querySelectorAll('.nav-link').forEach(l => l.classList.remove('active'));
+  const ch = document.getElementById('ch-' + id);
+  if (ch) ch.classList.add('active');
+  event.target.classList.add('active');
+  document.getElementById('main').scrollTop = 0;
+  window.scrollTo(0,0);
+}
+
+// Interview Q toggle
+function toggleIQ(el) {
+  const ans = el.nextElementSibling;
+  ans.classList.toggle('open');
+}
+
+// Copy code
+document.querySelectorAll('pre').forEach(pre => {
+  const btn = document.createElement('button');
+  btn.className = 'copy-btn';
+  btn.textContent = 'copy';
+  btn.onclick = () => {
+    navigator.clipboard.writeText(pre.innerText.replace('copy','').trim());
+    btn.textContent = 'copied!';
+    btn.classList.add('copied');
+    setTimeout(() => { btn.textContent = 'copy'; btn.classList.remove('copied'); }, 2000);
+  };
+  pre.appendChild(btn);
+});
+
+// Search
+const pages = {
+  'intro': ['introduction','how to use','github','study plan'],
+  'mindmap': ['mind map','overview','big picture','five questions'],
+  'numbers': ['scale','numbers','tps','bandwidth','storage','base62','base64','estimat'],
+  'hashing': ['hash','id generation','snowflake','pool','skip locked','collision','birthday paradox','base62','circuit breaker','ulid','ksuid'],
+  'cache': ['cache','caffeine','redis','cdn','lfu','lru','thundering herd','stampede','setnx','mutex','bloom filter','ttl','w-tinylfu','count-min','penetration','avalanche','pollution','write-through','write-back','cache-aside'],
+  'database': ['database','postgresql','cassandra','clickhouse','cqrs','wal','acid','nosql','schema','index','hot partition','compaction','lcs','stcs','sst'],
+  'consistency': ['consistency','cap','pacelc','quorum','local_quorum','eventual','strong','read-your-own-writes','monotonic','replication','sync','async'],
+  'kafka': ['kafka','event','streaming','acks','min.insync','idempotent','consumer group','offset','mirrormaker','dlq','backpressure','at-least-once','exactly-once'],
+  'architecture': ['architecture','component','api','gateway','design','system'],
+  'writeflow': ['write','flow','write path','create url'],
+  'readflow': ['read','flow','read path','redirect','302'],
+  'failover': ['failover','disaster','recovery','rpo','rto','geoDNS','anycast','etcd','zookeeper','leader election','split brain','fencing','canary','mttr'],
+  'security': ['security','jwt','oauth','ssrf','rate limit','token bucket','301','302','410','rs256','hs256'],
+  'observability': ['observability','slo','sla','sli','p99','synthetic','chaos','monitoring','error budget','prometheus'],
+  'crossq': ['interview','question','cross question','why not','what if'],
+  'glossary': ['glossary','term','definition','all terms'],
+  'cheatsheet': ['cheat sheet','summary','quick reference','one page']
+};
+
+function handleSearch(val) {
+  if (!val.trim()) return;
+  const q = val.toLowerCase();
+  let best = null;
+  let bestScore = 0;
+  for (const [page, keywords] of Object.entries(pages)) {
+    const score = keywords.filter(k => k.includes(q) || q.includes(k)).length;
+    if (score > bestScore) { bestScore = score; best = page; }
+  }
+  if (best && bestScore > 0) {
+    document.querySelectorAll('.chapter').forEach(c => c.classList.remove('active'));
+    document.querySelectorAll('.nav-link').forEach(l => l.classList.remove('active'));
+    const ch = document.getElementById('ch-' + best);
+    if (ch) ch.classList.add('active');
+    window.scrollTo(0,0);
+  }
+}
+
+// Progress bar
+window.addEventListener('scroll', () => {
+  const total = document.body.scrollHeight - window.innerHeight;
+  const progress = total > 0 ? (window.scrollY / total) * 100 : 0;
+  document.getElementById('progress').style.width = progress + '%';
+});
+</script>
+</body>
+</html>
